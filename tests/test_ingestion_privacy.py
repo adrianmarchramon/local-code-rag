@@ -59,6 +59,18 @@ IMPORTS_UNDER_GUARD: tuple[str, ...] = (
     "src.indexing.loading",
     "src.indexing.search",
     "src.evaluation.retrieval",
+    # Phase 4 Steps 1-4 (appended): relevance, filters and the reranker stack. Never
+    # onnxruntime itself: it is imported only through src.retrieval.ort_loader, lazily.
+    "numpy",
+    "tokenizers",
+    "src.evaluation.relevance",
+    "src.retrieval.filters",
+    "src.retrieval.ort_loader",
+    "src.retrieval.reranker",
+    "src.retrieval.code_tokenizer",
+    "src.retrieval.bm25",
+    "src.retrieval.fusion",
+    "src.retrieval.hybrid",
 )
 
 _CHILD = textwrap.dedent(

@@ -75,11 +75,15 @@ from src.errors import (
     IndexLockedError,
     IndexNotFoundError,
     IngestionError,
+    InvalidQueryError,
     LocalStackError,
     ModelNotFoundError,
     NoDocumentsError,
     OllamaUnavailableError,
+    RerankerInferenceError,
+    RerankerUnavailableError,
     StaleIndexError,
+    TelemetryControlError,
     VectorStoreError,
     VerificationError,
 )
@@ -576,6 +580,7 @@ def build_index(
 class ExitCode(IntEnum):
     OK = 0
     UNEXPECTED = 1
+    USAGE = 2  # Phase 4: InvalidQueryError (queries, filters), also once the index is loaded
     CONFIGURATION = 10
     OLLAMA_UNAVAILABLE = 11
     MODEL_NOT_FOUND = 12
@@ -589,6 +594,9 @@ class ExitCode(IntEnum):
     INDEX_NOT_FOUND = 33
     INDEX_INCOMPATIBLE = 34  # Step 5
     INDEX_STALE = 35  # Step 5
+    RERANKER_UNAVAILABLE = 36  # Phase 4
+    TELEMETRY_CONTROL = 37  # Phase 4
+    RERANKER_INFERENCE = 38  # Phase 4
 
 
 _EXIT_CODE_BY_ERROR: Final[tuple[tuple[type[LocalStackError], ExitCode], ...]] = (
@@ -604,6 +612,10 @@ _EXIT_CODE_BY_ERROR: Final[tuple[tuple[type[LocalStackError], ExitCode], ...]] =
     (IndexNotFoundError, ExitCode.INDEX_NOT_FOUND),
     (IncompatibleIndexError, ExitCode.INDEX_INCOMPATIBLE),
     (StaleIndexError, ExitCode.INDEX_STALE),
+    (InvalidQueryError, ExitCode.USAGE),
+    (RerankerUnavailableError, ExitCode.RERANKER_UNAVAILABLE),
+    (TelemetryControlError, ExitCode.TELEMETRY_CONTROL),
+    (RerankerInferenceError, ExitCode.RERANKER_INFERENCE),
     (VectorStoreError, ExitCode.VECTOR_STORE),
 )
 

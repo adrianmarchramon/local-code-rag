@@ -1,12 +1,18 @@
 # Common developer commands for local-code-rag.
 #
-# Network policy: only `install` may reach the network (PyPI, first sync).
+# Network policy: only `install` (PyPI, first sync), `pull-models` (Ollama registry) and
+# `provision-reranker` (Hugging Face, Phase 4) may reach the network.
 # Every other target runs uv with --offline, so it can never download anything
 # behind your back; if .venv is missing or stale, it fails and tells you to run
 # `make install`.
 
 UV     ?= uv
 UV_RUN := $(UV) run --locked --offline
+
+# Phase 4: onnxruntime (a chromadb dependency, and the reranker runtime) uploads telemetry from
+# native code unless this is set before it is imported; the Python network guard cannot see it.
+# This is an extra layer: the real control is src/retrieval/ort_loader.py, which forces it.
+export ORT_DISABLE_TELEMETRY := 1
 
 .DEFAULT_GOAL := help
 .PHONY: help install hooks lint format format-check typecheck test test-integration check
@@ -89,6 +95,16 @@ search: ## Search the verified index (needs local Ollama; code only with --show)
 eval-retrieval: ## Evaluate retrieval on eval/retrieval_golden.json (ranks by ID; needs Ollama)
 	@$(UV_RUN) python -m src.evaluation.retrieval $(EVAL_FLAGS)
 
+# --- Golden v2 (Phase 4, Step 1) ---------------------------------------------------------
+# Validates the owner's v2 file against the repository's chunks and prints counts and quotas
+# only: no query text, no index, no Ollama. Its v2 baseline is written by eval-retrieval:
+#   make eval-retrieval EVAL_FLAGS="--golden eval/retrieval_golden_v2.json --split all \
+#        --write-baseline eval/retrieval_baseline_v2.json"   (owner's OK; never overwritten)
+GOLDEN_V2 ?= eval/retrieval_golden_v2.json
+.PHONY: golden-check
+golden-check: ## Validate the v2 golden file: counts and quotas only (offline; no index, no Ollama)
+	@$(UV_RUN) python -m src.evaluation.retrieval --golden $(GOLDEN_V2) --check-only
+
 # Phase 2 (Step 7) adds its key test, tests/test_chunking_corpus_integration.py, to this target.
 # --- Phase 1 key test (Step 7) ------------------------------------------------------------
 # Only the corpus key test, not the Ollama integration tests: offline and read-only. It skips,
@@ -133,3 +149,23 @@ models: ## Create the derived code model from ollama/Modelfile (no network; need
 		exit 1; }
 	$(OLLAMA_CLI) create $(PROVISION_CODE_RAG) -f $(PROVISION_MODELFILE)
 	@$(OLLAMA_CLI) show $(PROVISION_CODE_RAG) --parameters
+
+# --- Reranker provisioning (Phase 4, Step 3) -------------------------------------------------
+# PROVISIONING, uses the network once: huggingface.co and its CDN (*.hf.co). Downloads exactly
+# the pinned files of BAAI/bge-reranker-base at the pinned revision into RERANK_MODEL_DIR
+# (data/models/, git-ignored), verifying size and sha256; nothing from this repository is sent.
+# Runtime never downloads. Preview first: make provision-reranker PROVISION_FLAGS=--dry-run
+PROVISION_FLAGS ?=
+.PHONY: provision-reranker
+provision-reranker: ## PROVISIONING, uses the network (Hugging Face): fetch the pinned reranker, verified
+	umask 077 && $(UV_RUN) python -m scripts.provision_reranker $(PROVISION_FLAGS)
+
+# --- Reranker audit (Phase 4, Step 3) -------------------------------------------------------
+# Guard-independent: the real reranker, in bwrap --unshare-net under strace, alive >= 30 s in a
+# hostile environment, must make no AF_INET/AF_INET6 call and leave no onnxruntime telemetry
+# files; a negative control (onnxruntime imported unfenced, same sandbox) must leave them.
+# Fails, never skips, without bwrap or strace. Needs the provisioned weights; no Ollama.
+AUDIT_FLAGS ?=
+.PHONY: audit-reranker
+audit-reranker: ## Audit: reranker makes no network call and no telemetry (bwrap + strace; ~1 min)
+	$(UV_RUN) python -m scripts.audit_reranker $(AUDIT_FLAGS)

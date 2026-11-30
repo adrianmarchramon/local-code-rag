@@ -182,3 +182,46 @@ class EvaluationError(LocalStackError):
 class GoldenQueriesError(EvaluationError):
     """The golden queries file breaks its format; messages name the query id and the field,
     never the query text."""
+
+
+# --- Phase 4, Steps 1-4: retrieval ---------------------------------------------------------
+
+
+class RetrievalError(LocalStackError):
+    """Base class for retrieval errors (Phase 4): lexical search, fusion and reranking."""
+
+
+class RerankerUnavailableError(RetrievalError):
+    """The reranker's files are missing, incomplete or not the pinned ones.
+
+    Raised when the reranker is built (once, never per query). Provision it with
+    ``make provision-reranker``; nothing is ever downloaded at run time.
+    """
+
+
+class RerankerInferenceError(RetrievalError):
+    """The reranker ran but produced an unusable result (wrong shape, a non-finite score)."""
+
+
+class TelemetryControlError(RetrievalError):
+    """``onnxruntime`` was imported before its telemetry could be disabled.
+
+    Its native OneDS client may then be uploading events, which the Python network guard
+    cannot see. Import it only through ``src.retrieval.ort_loader.load_onnxruntime()``.
+    """
+
+
+class ProvisioningError(RerankerUnavailableError):
+    """``make provision-reranker`` could not fetch or verify a pinned file (exit 36).
+
+    Nothing unverified is ever left in place: a failed download leaves no file behind.
+    """
+
+
+class CandidateMismatchError(StaleIndexError):
+    """The lexical index, the nodes and the vector index disagree (Phase 4, Step 2).
+
+    Duplicate node IDs, a branch returning an ID twice or an ID the nodes do not have, or a
+    lexical index built from other nodes than the loaded index. Exit 35, like any stale
+    index: rebuild with ``make index`` and load the nodes from the same ingestion run.
+    """

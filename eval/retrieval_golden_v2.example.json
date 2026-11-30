@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "queries": [
+    {
+      "id": "ex01",
+      "intent": "token-check",
+      "lang": "en",
+      "kind": "concept",
+      "query": "how is an access token checked?",
+      "expected_files": ["src/auth.py"],
+      "answers": [{"file": "src/auth.py", "start_line": 1, "end_line": 2}],
+      "split": "dev"
+    },
+    {
+      "id": "ex02",
+      "intent": "token-check",
+      "lang": "es",
+      "kind": "concept",
+      "query": "¿cómo se comprueba un token de acceso?",
+      "expected_files": ["src/auth.py"],
+      "answers": [{"file": "src/auth.py", "start_line": 1, "end_line": 2}],
+      "split": "dev"
+    },
+    {
+      "id": "ex03",
+      "intent": "row-reader",
+      "lang": "en",
+      "kind": "identifier",
+      "query": "read_rows",
+      "expected_files": ["src/rows.py", "docs/rows.md"],
+      "answers": [{"file": "src/rows.py", "start_line": 1, "end_line": 2}],
+      "split": "holdout",
+      "detail": "definition"
+    },
+    {
+      "id": "ex04",
+      "intent": "retry-limit",
+      "lang": "es",
+      "kind": "identifier",
+      "query": "MAX_RETRIES",
+      "expected_files": ["src/auth.py"],
+      "answers": [{"file": "src/auth.py", "start_line": 5, "end_line": 5}],
+      "split": "holdout",
+      "detail": "casing"
+    }
+  ]
+}

@@ -45,6 +45,7 @@ REQUIRED_H2 = (
     "## 12. Phase 2 — Step 7 and closure",
     "## 13. Phase 3 — Embeddings and indexing (Steps 1\u20134)",  # \u2013: en dash
     "## 14. Phase 3 — Steps 5\u20137 and closure",  # \u2013: en dash
+    "## 15. Phase 4 — Retrieval (Steps 1\u20134)",  # \u2013: en dash
 )
 USER_PATH = re.compile(r"/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\", re.IGNORECASE)
 
@@ -157,5 +158,35 @@ def test_document_names_the_step5_7_exit_codes_golden_file_and_targets() -> None
         "`eval/retrieval_golden.json`",
         "`make test-index-corpus`",
         "`make eval-retrieval`",
+    ):
+        assert name in text
+
+
+def test_document_names_the_phase4_pins_exit_codes_and_targets() -> None:
+    """Section 15 must follow the code: the reranker pins, the new exit codes and targets."""
+    from src.indexing.build_index import ExitCode
+
+    text = "\n".join(_doc_lines())
+
+    assert config.RERANK_MODEL in text
+    assert config.RERANK_REVISION in text
+    for pinned in config.RERANK_FILES:
+        assert pinned.sha256 in text
+        assert f"{pinned.size:,} B" in text
+    for code in (
+        ExitCode.USAGE,
+        ExitCode.INDEX_STALE,
+        ExitCode.RERANKER_UNAVAILABLE,
+        ExitCode.TELEMETRY_CONTROL,
+        ExitCode.RERANKER_INFERENCE,
+    ):
+        assert f"| {code.value} | `" in text  # a row of the 15.7 table, not any "| 2 |"
+    for name in (
+        "`eval/retrieval_golden_v2.json`",
+        "`eval/retrieval_baseline_v2.json`",
+        "`make golden-check`",
+        "`make provision-reranker`",
+        "`make audit-reranker`",
+        "`ORT_DISABLE_TELEMETRY=1`",
     ):
         assert name in text

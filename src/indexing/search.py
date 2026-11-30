@@ -32,7 +32,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Final, TextIO
+from typing import TYPE_CHECKING, Final, TextIO
 
 from llama_index.core import VectorStoreIndex
 from llama_index.core.vector_stores import FilterOperator, MetadataFilter, MetadataFilters
@@ -45,6 +45,9 @@ from src.errors import (
 )
 from src.logging_config import configure_logging
 from src.network_guard import NetworkGuard
+
+if TYPE_CHECKING:
+    from src.retrieval.filters import ResolvedFilter
 
 logger = logging.getLogger("src.indexing.search")
 
@@ -101,12 +104,42 @@ def validate_query(query: str, top_k: int, language: str | None) -> None:
 
 
 def search(
-    index: VectorStoreIndex, query: str, *, top_k: int = DEFAULT_TOP_K, language: str | None = None
+    index: VectorStoreIndex,
+    query: str,
+    *,
+    top_k: int = DEFAULT_TOP_K,
+    language: str | None = None,
+    where: ResolvedFilter | None = None,
 ) -> tuple[SearchHit, ...]:
-    """The ``top_k`` most similar chunks to ``query`` (optionally one ``language`` only)."""
+    """The ``top_k`` most similar chunks to ``query`` (optionally one ``language`` only).
+
+    Phase 4 (Step 4): ``where`` is a filter resolved by :mod:`src.retrieval.filters`
+    (language, exact file, directory with subdirectories); with ``language`` too, the two
+    are merged and must agree. A filter that no chunk satisfies returns no hits, unqueried.
+    """
     validate_query(query, top_k, language)
     filters = None
-    if language is not None:
+    active: tuple[str, ...] = ("language",) if language is not None else ()
+    if where is not None:
+        from src.retrieval.filters import with_language
+
+        combined = with_language(where, language)
+        active = combined.active
+        if combined.matches_nothing:
+            logger.info(
+                "search.done",
+                extra={
+                    "component": _COMPONENT,
+                    "query_length": len(query),
+                    "top_k": top_k,
+                    "filters": list(active),
+                    "hits": 0,
+                    "duration_ms": 0.0,
+                },
+            )
+            return ()
+        filters = combined.metadata_filters()
+    elif language is not None:
         filters = MetadataFilters(
             filters=[MetadataFilter(key="language", value=language, operator=FilterOperator.EQ)]
         )
@@ -137,6 +170,7 @@ def search(
             "query_length": len(query),
             "top_k": top_k,
             "language": language,
+            "filters": list(active),
             "hits": len(hits),
             "duration_ms": round((time.perf_counter() - started) * 1000, 1),
         },

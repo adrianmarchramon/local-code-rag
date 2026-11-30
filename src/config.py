@@ -72,6 +72,47 @@ DEFAULT_VECTOR_STORE_DIR: Final = _PROJECT_ROOT / "data" / "vector_store"
 DEFAULT_COLLECTION_NAME: Final = "code"
 _COLLECTION_NAME_RE: Final = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{1,510}[a-zA-Z0-9]")
 
+# --- Retrieval (Phase 4, Steps 1-4) ----------------------------------------------------------
+# The reranker is pinned by repository, revision and per-file size and sha256 (decisions
+# F4-P8, F4-P14). scripts/provision_reranker.py downloads exactly these files and the reranker
+# refuses to load anything else. No URL lives in src/ (static audit). Both files are Git LFS
+# objects whose sha256 is published; their published git blob IDs belong to the LFS pointers.
+RERANK_MODEL: Final = "BAAI/bge-reranker-base"
+RERANK_REVISION: Final = "2cfc18c9415c912f9d8155881c133215df768a70"
+
+
+@dataclass(frozen=True, slots=True)
+class PinnedFile:
+    """One file of the pinned reranker, relative to the model directory, as published."""
+
+    path: str
+    size: int
+    sha256: str
+
+
+RERANK_FILES: Final = (
+    PinnedFile(
+        "onnx/model.onnx",
+        1_112_459_588,
+        "15b9a8c3da82eddf263df571281166e00e9308fe19d077084b642ebfcaf06d2b",
+    ),
+    PinnedFile(
+        "tokenizer.json",
+        17_098_107,
+        "9eb652ac4e40cc093272bbbe0f55d521cf67570060227109b5cdc20945a4489e",
+    ),
+)
+RERANK_MAX_LENGTH: Final = 512  # tokens per (query, chunk) pair; max_position_embeddings 514
+RERANK_MAX_BATCH: Final = 16  # decision F4-P3
+RRF_WEIGHTS: Final = (("vector", 1.0), ("bm25", 1.0))  # decision F4-P6; tuning is Steps 5-7
+DEFAULT_RERANK_MODEL_DIR: Final = (
+    _PROJECT_ROOT / "data" / "models" / "bge-reranker-base" / RERANK_REVISION
+)
+DEFAULT_RETRIEVE_TOP_K: Final = 20
+DEFAULT_RERANK_TOP_N: Final = 5
+DEFAULT_RERANK_BATCH_SIZE: Final = RERANK_MAX_BATCH
+DEFAULT_RRF_K: Final = 60
+
 
 def _absolute_home(home: str | None) -> Path | None:
     """``home`` as a Path if it is a usable absolute path, else None (lexical only)."""
@@ -106,6 +147,12 @@ class Settings:
     repo_path: Path = DEFAULT_REPO_PATH
     vector_store_dir: Path = DEFAULT_VECTOR_STORE_DIR
     collection_name: str = DEFAULT_COLLECTION_NAME
+    # Phase 4 (Steps 1-4)
+    retrieve_top_k: int = DEFAULT_RETRIEVE_TOP_K
+    rerank_top_n: int = DEFAULT_RERANK_TOP_N
+    rerank_batch_size: int = DEFAULT_RERANK_BATCH_SIZE
+    rrf_k: int = DEFAULT_RRF_K
+    rerank_model_dir: Path = DEFAULT_RERANK_MODEL_DIR
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
@@ -126,6 +173,11 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         repo_path=_parse_repo_path(env),
         vector_store_dir=_parse_vector_store_dir(env),
         collection_name=_parse_collection_name(env),
+        retrieve_top_k=_parse_positive_int(env, "RETRIEVE_TOP_K", DEFAULT_RETRIEVE_TOP_K),
+        rerank_top_n=_parse_positive_int(env, "RERANK_TOP_N", DEFAULT_RERANK_TOP_N),
+        rerank_batch_size=_parse_batch_size(env),
+        rrf_k=_parse_positive_int(env, "RRF_K", DEFAULT_RRF_K),
+        rerank_model_dir=_parse_project_path(env, "RERANK_MODEL_DIR", DEFAULT_RERANK_MODEL_DIR),
     )
 
 
@@ -324,6 +376,36 @@ def _parse_collection_name(env: Mapping[str, str]) -> str:
     return value
 
 
+def _parse_batch_size(env: Mapping[str, str]) -> int:
+    value = _parse_positive_int(env, "RERANK_BATCH_SIZE", DEFAULT_RERANK_BATCH_SIZE)
+    if value > RERANK_MAX_BATCH:
+        raise ConfigurationError(
+            f"RERANK_BATCH_SIZE={value} is above {RERANK_MAX_BATCH}, the memory budget (F4-P3)."
+        )
+    return value
+
+
+def _parse_project_path(env: Mapping[str, str], name: str, default: Path) -> Path:
+    """A path setting: absolute, ``~/``, or relative to the repository root (never the cwd)."""
+    fix = "Use an absolute path, a path starting with ~/, or one relative to the repository root."
+    if env.get(name) is None:
+        return default
+    value = _read(env, name, str(default))
+    if "\0" in value:
+        raise ConfigurationError(f"{name} contains a NUL character. {fix}")
+    if value == "~" or value.startswith("~/"):
+        home = _absolute_home(env.get("HOME"))
+        if home is None:
+            raise ConfigurationError(
+                f"{name}={value!r} starts with '~' but HOME is not absolute. {fix}"
+            )
+        value = str(home) + value[1:]
+    elif value.startswith("~"):
+        raise ConfigurationError(f"{name}={value!r}: '~user' paths are not supported. {fix}")
+    path = Path(value)
+    return path if path.is_absolute() else _PROJECT_ROOT / path
+
+
 # Fail-closed validation at import time (the only import-time side effect in this package).
 SETTINGS: Final[Settings] = load_settings(os.environ)
 
@@ -337,3 +419,9 @@ INGEST_IGNORE_FILE: Final[Path] = SETTINGS.ingest_ignore_file
 REPO_PATH: Final[Path] = SETTINGS.repo_path
 VECTOR_STORE_DIR: Final[Path] = SETTINGS.vector_store_dir
 COLLECTION_NAME: Final[str] = SETTINGS.collection_name
+# Phase 4 (Steps 1-4)
+RETRIEVE_TOP_K: Final[int] = SETTINGS.retrieve_top_k
+RERANK_TOP_N: Final[int] = SETTINGS.rerank_top_n
+RERANK_BATCH_SIZE: Final[int] = SETTINGS.rerank_batch_size
+RRF_K: Final[int] = SETTINGS.rrf_k
+RERANK_MODEL_DIR: Final[Path] = SETTINGS.rerank_model_dir

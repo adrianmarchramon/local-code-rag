@@ -31,6 +31,14 @@ SCAFFOLDED_MODULES: tuple[str, ...] = (
     "src.indexing.loading",
     "src.indexing.search",
     "src.evaluation.retrieval",
+    # Phase 4 (Steps 1-4, appended)
+    "src.evaluation.relevance",
+    "src.retrieval.filters",
+    "src.retrieval.ort_loader",
+    "src.retrieval.code_tokenizer",
+    "src.retrieval.bm25",
+    "src.retrieval.fusion",
+    "src.retrieval.hybrid",
 )
 
 
