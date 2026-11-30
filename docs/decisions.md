@@ -136,6 +136,7 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 |---|---|
 | Covered | The assistant's runtime (indexing and querying): no repository data, prompt or embedding leaves the host. Verified so far for the Phase 0 runtime (Ollama plus `make verify-local`). |
 | Covered | Phase 1 ingestion: the loader CLI, the key test and every test run under the network guard, with 0 violations [M] (sections 8–9) |
+| Covered | Phase 4 Steps 1–4 at run time: BM25, hybrid candidates and the reranker; loopback to Ollama only, no telemetry, checked independently of the guard [M] (15.8) |
 | Not covered | The one-off provisioning downloads listed in 3.3 |
 | Not covered | The tools used to develop this repository; this document makes no claim about their network behaviour |
 | Not covered | The security of the host itself (operating system, other processes, physical access) |
@@ -180,6 +181,19 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 | Phase 3 Steps 5–7: no download, no installation, no documentation read; at run time loopback to Ollama only | 2026-11-27 | none | Nothing | 3 / Steps 5–7 | [M] |
 | Notes pasted into the assistant conversation by the owner (written locally): fragments of the golden queries' text, the names of the 4 placeholders and a description of one corpus chunk. They were not repeated or used | 2026-11-27 about 18:10Z | The assistant's provider | That text | 3 / Gate 3 | [S] |
 | Notes pasted into the assistant conversation by the owner (written locally, the Gate 3 review): headings of corpus sections, terms from the golden queries' text and descriptions of what some chunks hold. They were not repeated or used; 14.12 records the review by ID and category only | 2026-11-27 about 19:05Z | The assistant's provider | That text | 3 / Gate 3 | [S] |
+| Public documentation reads: model cards and API metadata of `BAAI/bge-reranker-base` and `bge-reranker-v2-m3`; PyPI JSON of `llama-index-retrievers-bm25`, `bm25s`, `sentence-transformers`, `torch`, `PyStemmer`, `transformers`, `scipy`, `scikit-learn`; the BM25 sources of `bm25s` and `llama-index`; the `CrossEncoder` reference, uv's PyTorch guide, ONNX Runtime's Python guide | 2026-11-27 20:29:58–20:38Z | huggingface.co, pypi.org, raw.githubusercontent.com, sbert.net, docs.astral.sh, onnxruntime.ai | HTTP GETs; no repository data | 4 / preparation | [S] |
+| Throwaway spike S-A: `uv add --no-sync` on scratch copies of `pyproject.toml` and `uv.lock` for 4 options, with its own cache (47,947,290 B), deleted | 2026-11-27 22:42:03–22:42:07Z | pypi.org, files.pythonhosted.org, download.pytorch.org. The resulting lock also names download-r2.pytorch.org; whether uv contacted it is not verified | Package names and versions, uv's User-Agent | 4 / preparation (owner's OK) | [M] |
+| Throwaway spike S-B: 3 wheels (`bm25s` 0.3.16, `llama-index-retrievers-bm25` 0.8.0, `PyStemmer` 2.2.0.3; 750,806 B) into a temporary venv, deleted | 2026-11-27 22:43:32Z | pypi.org, files.pythonhosted.org | Package names and versions, uv's User-Agent | 4 / preparation (owner's OK) | [M] |
+| Throwaway spike S-C: `BAAI/bge-reranker-base` at revision `2cfc18c9415c912f9d8155881c133215df768a70` (`onnx/model.onnx`, `tokenizer.json` and 3 JSON files; 1,129,559,216 B), sha256 verified, deleted 2026-11-28 | 2026-11-27 22:45:04–22:46:51Z | huggingface.co, us.aws.cdn.hf.co | The file URLs, curl's User-Agent | 4 / preparation (owner's OK) | [M] |
+| **Incident: native telemetry of `onnxruntime` 1.32.0.** 4 spike processes imported it without `ORT_DISABLE_TELEMETRY`; its OneDS client opened TLS to 20.184.175.23:443; in the traced process about 2.3 KB were sent and 7.3 KB received (encrypted, contents unknown). The processes held only synthetic pairs and the public model: no repository, corpus, query or golden data. `NetworkGuard` recorded 0 (native code); `strace` found it. Stopped and disclosed; mitigated with `ORT_DISABLE_TELEMETRY=1`, measured to stop the uploader and the device ID (control in 3.4) | 2026-11-27 22:47–22:55Z | mobile.events.data.microsoft.com | Telemetry events (contents unknown) | 4 / preparation (disclosed) | [M] |
+| Public documentation reads: API metadata of revision `2cfc18c9…` (sizes, LFS sha256, git blob IDs), its model card and config files | 2026-11-29 14:30:22–14:30:50Z | huggingface.co | HTTP GETs; no repository data | 4 / Steps 1–4 | [S] |
+| `uv add --offline "numpy>=2.4.6" "onnxruntime==1.32.0" "tokenizers==0.23.3"` (from the uv cache; no locked version moved, +7 lock lines) | 2026-11-29 14:59:05Z | none | Nothing (no download) | 4 / Step 3 | [M] |
+| `make provision-reranker`: `onnx/model.onnx` and `tokenizer.json` of `BAAI/bge-reranker-base` at `2cfc18c9…` (1,129,557,695 B), size and sha256 verified | 2026-11-29 14:59:16–15:01:07Z | huggingface.co, us.aws.cdn.hf.co | HTTP GETs for the two pinned files, User-Agent `local-code-rag-provision/1`; no repository data | 4 / Step 3 | [M] |
+| Parity reference (owner's Q7), a throwaway venv with its own cache: resolution (package metadata, about 13.4 MB) | 2026-11-29 15:21:47–15:21:49Z | pypi.org, files.pythonhosted.org, download.pytorch.org | Package names and versions, uv's User-Agent | 4 / Step 3 | [M] |
+| Parity reference: one HEAD for the size of the `torch` CPU wheel (209,502,657 B) | 2026-11-29 15:22:04Z | download-r2.pytorch.org | One HEAD request | 4 / Step 3 | [M] |
+| Parity reference: install (266,214,366 B), deleted afterwards | 2026-11-29 15:22:54–15:23:19Z | pypi.org, files.pythonhosted.org, download-r2.pytorch.org | Package names and versions, uv's User-Agent | 4 / Step 3 | [M] |
+| Parity reference: weights and JSON of the same revision (1,112,207,661 B), deleted afterwards; only synthetic pairs were scored, offline | 2026-11-29 15:23:35–15:25:24Z | huggingface.co and its CDN | HTTP GETs; no repository data | 4 / Step 3 | [M] |
+| Phase 4 Steps 1–4 at run time (golden check, baseline v2, BM25, hybrid candidates, reranker, audits) | 2026-11-29/30 | none | Nothing: loopback to Ollama only; the reranker runs with no network | 4 / Steps 1–4 | [M] |
 
 **3.4 Controls matrix**
 
@@ -200,6 +214,9 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 | Offline test | Generation and embedding with the network down | — | 22:25Z, exit 0; `nmcli networking connectivity` → `none`; `ip route show default` → empty [U] |
 | Chroma client factory (`src/indexing/vector_store.py`) | Every setting that decides where Chroma connects is pinned (no `.env`, no `CHROMA_*` overrides), and the effective settings are verified; no default embedding function; telemetry off | Chroma's native core, which the guard cannot see (covered by `strace` and `bwrap`, 13.7) | `tests/test_vector_store.py` (hostile `.env` and environment, in-process and fresh interpreter); static audit [M] |
 | Content-logger containment | `llama_index` and `chromadb` never log below WARNING, so retrieved code never reaches the logs | Other libraries added later | Sentinel tests with the root logger at DEBUG, with a negative control [M] |
+| `onnxruntime` telemetry fence (`src/retrieval/ort_loader.py`) | Sets `ORT_DISABLE_TELEMETRY=1` before the only import. Refuses an onnxruntime imported elsewhere (exit 37). An AST test forbids other imports. `make` exports the variable | Code outside `src` and `scripts`; a future onnxruntime that ignores the variable | `tests/test_ort_loader.py`, `tests/test_ort_fence.py` [M] |
+| Reranker network audit (`make audit-reranker`): `bwrap --unshare-net` + `strace -f`, hostile environment, ≥ 30 s hold, negative control | Native code of onnxruntime and tokenizers: 0 network syscalls, no telemetry files. The control (without the variable) must write `deviceid` and `onnxruntime.db` | Run by hand, not by `make check`. Without `bwrap` or `strace` the audit fails; it never skips | 15.8 [M] |
+| Pinned reranker files (`make provision-reranker`; `verify_files` at every load) | HTTPS to `huggingface.co` / `*.hf.co` only, manual redirects, size cap, sha256, atomic replace. Size and sha256 are checked on every load; nothing is downloaded at run time | The CDN's own behaviour during provisioning | `tests/test_provision_reranker.py`, `tests/test_reranker.py` [M] |
 
 **3.5 Reproducing the audit:** see the Appendix, items A1–A5.
 
@@ -1293,7 +1310,7 @@ Loading never takes the build lock, and the `index.loaded` log carries the gener
 | Real model (Step 7) | "how are input data validated?" ranks the input check first among four distractors, although the check never uses "validate" in its path, symbol or body. The Spanish variant also ranks first |
 | Corpus key test | 5 passed in 379 s:<br>• 88 documents → 658 vectors, node digest `0ddc4d1a…`;<br>• second build: 658 reused, 0 embedded, identical IDs;<br>• a new process loads with 0 document embeddings;<br>• HNSW top-20 equals exact kNN for 5 generic queries;<br>• corpus unchanged, 0 guard violations;<br>• the owner's index untouched.<br>That oracle check passed by luck: before the fix it could fail (14.11). After the fix, 5 passed in 308 s |
 | Real index | `load_index(nodes=…)` on `data/vector_store`: verified with drift, 1 attempt, current, 486 ms |
-| Suite | `make check` 1,355 passed (1,269 before); `make test-corpus` 18; `make test-integration` 23 in 40 s; `make verify-local` OK; `uv lock --check` OK |
+| Suite | `make check` 1,355 passed (1,269 before); `make test-corpus` 18; `make test-integration` 23 in 40 s; `make verify-local` OK; `uv lock --check` OK.<br>Note (2026-11-29): after the 14.11 fix, `make check` is 1,366 passed; measured again at the start of Phase 4 |
 | Privacy | A fresh interpreter builds, loads and searches with a hostile `.env`, `CHROMA_*`, proxies and the root logger at DEBUG: 0 violations, neither query nor code in the logs, no `onnxruntime`, `HOME` untouched. `strace -f -e trace=network` on a real `search` and `eval-retrieval` over a synthetic index: one connect to `127.0.0.1:11434`, every `sendto` on that socket, the local `nscd` socket and urllib3's `::1` probe; the query sentinel is absent from their output and logs. `bwrap --unshare-net`: the 88 tests of the new files pass |
 
 **14.7 Definition of Done** [D: rag_phase3.md, Verification]
@@ -1396,6 +1413,257 @@ Loading never takes the build lock, and the `index.loaded` log carries the gener
 - **BM25.** It will not close the ES gap: translated terms share no tokens with the code. Query translation or the Phase 7 model decision is the lever (P3).
 - **Chunk shape.** Heading-only chunks and forced cuts are Phase 2 output (closed; node IDs are fixed). Phase 4 can mitigate them at retrieval time, for example by returning the neighbouring chunk, without changing nodes.
 
+## 15. Phase 4 — Retrieval (Steps 1–4)
+
+Built 2026-11-27 to 2026-11-30 on `a1fdeaf` (tag `phase-3-complete`). Steps 1–4 are tested components. Composition is Steps 5–7: `retrieve()` (`src/retrieval/retriever.py` is still empty), the mode switch, the hybrid CLI and filter flags, weight tuning and the F4-P2 verdict [D: rag_phase4.md].
+
+**15.1 Step 1: the limit of purely semantic search**
+- **Case.** The embedder (`nomic-embed-text` v1.5) lowercases before its WordPiece tokenizer [V]. `MAX_RETRIES` and `max_retries` give the same query vector: cosine 1.000000 [M]. `tests/test_embeddings_case_integration.py` asserts > 0.9999, with a control pair below 0.99. The dense branch can never tell a constant from a variable by case.
+- **Rare names.** WordPiece splits a rare identifier into common pieces, so the vector is driven by the context around the name. A chunk that *defines* a name, with its words around it, is found. A chunk that only *uses* it is often missed [H].
+- **What golden v2 shows** (chunk level, 56 queries [M]):
+  - identifiers: chunk hit@1 0.75; concepts: 0.3611;
+  - identifiers by detail (hit@1): definition 0.875 (n = 8), partial 1.0, casing 0.75, usage 0.25 (n = 4 each);
+  - Spanish is the larger gap: chunk hit@5 0.5417 ES, 0.8438 EN.
+- **What v1 showed, and what it could not.** Its 4 identifiers were all at file rank 1. But v1 had no casing, partial or usage queries, and only file-level labels, which hide chunk misses (14.10).
+- **What none of this shows.** Whether BM25 or the reranker closes the gaps. That is the F4-P2 verdict (Step 7), measured on the holdout.
+
+**15.2 Decisions** (all [U])
+
+| ID | Decision | Date |
+|---|---|---|
+| F4-P1–P15 | Preparation answers, all the recommended option (summarized in 15.3–15.6) | 2026-11-27/28 |
+| Q1 | Golden v2 is a new file, `eval/retrieval_golden_v2.json`: the 14 v1 queries (with `answers` and `split: dev`) plus ≥ 40 new ones. v1 stays untouched | 2026-11-29 |
+| Q2 | Steps 3 and 4 (dense part) went ahead while the owner wrote the queries. No BM25 before baseline v2 (F4-P1) | 2026-11-29 |
+| Q3 | If the reranker moves to `bge-reranker-v2-m3`, the owner writes a new ES holdout for the verdict | 2026-11-29 |
+| Q4 | BM25 indexes metadata *values* plus text, without the `file_path:` / `language:` / `symbol:` labels | 2026-11-29 |
+| Q5, Q6 | A known language without chunks gives an empty result; the root directory does not restrict | 2026-11-29 |
+| Q7, Q8 | Parity checked in a throwaway `transformers` + `torch` CPU venv, deleted afterwards; negative telemetry control, sandboxed | 2026-11-29 |
+| Q9 | The incident's `strace.log` was deleted after being recorded (3.3) | 2026-11-29 |
+| Q10, Q11 | Budget measured on realistic unions, with 40 × 512 tokens as the worst case; regressions compared per query | 2026-11-29 |
+| Policies | Approved en bloc, with these additions:<br>• exit 38 for `RerankerInferenceError`; exit 2 (`USAGE`) for `InvalidQueryError`, also after loading;<br>• only `model.onnx` and `tokenizer.json` are downloaded;<br>• onnxruntime is imported via importlib;<br>• each answer must make ≥ 1 chunk relevant;<br>• per-query holdout ranks are never printed;<br>• `search(language, where)` merges the two, and a conflict is an error | 2026-11-29 |
+| F4-P3 amended | p95 ≤ 15 s (was 10 s) for retrieval + rerank; ≤ 2.5 GB extra RAM; rerank batches ≤ 16 (stop 9) | 2026-11-29 |
+| Baseline v2 | Written with the owner's OK. The screen showed the aggregates, including the holdout's, but no per-query holdout rank | 2026-11-30 |
+
+**15.3 Golden v2 and the vector baseline v2 (Step 1)**
+
+*Format and parsing*
+- **Format:** the v1 keys, plus `answers: [{file, start_line, end_line}]`, `split: dev|holdout` and an optional `detail` (`definition`, `usage`, `casing` or `partial`; identifiers only), under `"version": 2`.
+- **Parsing:** `parse_golden` (v1) is unchanged. `parse_golden_v2` and `load_golden` check:
+  - each answer's file is in `expected_files`, and 1 ≤ start ≤ end ≤ the file's lines;
+  - each answer makes ≥ 1 indexed chunk relevant;
+  - ES/EN pairs (same `intent`) share a split.
+- **Errors** name the ID, the field and the index, never text.
+
+*Relevance and metrics*
+- **Relevance** (`src/evaluation/relevance.py`, integer arithmetic):
+  - `overlap = max(0, min(ce, ae) − max(cs, as) + 1)`;
+  - a chunk is relevant when it is in the same file and `2·overlap ≥ min(chunk lines, answer lines)`.
+- **Metrics:** chunk hit@1/3/5 and MRR@5/@20, alongside the file metrics, and candidate recall.
+- **`regressions()`:** a query in the vector top 5 must stay in the top 5, and an identifier at #1 must stay at #1.
+
+*CLI*
+- `--split dev|holdout|all` (default `dev`).
+- `--check-only`, run as `make golden-check`: counts only.
+
+*The owner's golden file* [M], 2026-11-29
+
+| Count | Value |
+|---|---|
+| Queries | 56: 14 v1, 42 new |
+| New queries | 22 holdout, 16 identifier, 19 ES |
+| Detail | casing 4, definition 8, partial 4, usage 4 |
+| Queries sha256 | `7b172145…` |
+
+The file has mode 600 and is git-ignored.
+
+*`eval/retrieval_baseline_v2.json`* (format 2, sha256 `d6228d97…`)
+- **Reproducible** [M]: three runs, identical except `created_utc`.
+- **Holds** IDs, ranks, aggregates, the relevance rule, the golden hash, the index identity and the corpus HEAD.
+- **Does not hold** text, paths or line ranges.
+- **Holds the per-query holdout ranks**, because the F4-P2 comparator needs them. Never display this file in an agent session, and that includes `git diff` and `git show`; compare it with a script that prints booleans.
+
+| Vector, depth 20 [M] | n | chunk hit@1 | chunk hit@5 | chunk MRR@5 |
+|---|---|---|---|---|
+| all | 56 | 0.5 | 0.7143 | 0.5714 |
+| dev | 34 | 0.5294 | 0.7647 | 0.6127 |
+| holdout | 22 | 0.4545 | 0.6364 | 0.5076 |
+
+For all 56 queries: file hit@1 0.7679, hit@5 0.8571, MRR@20 0.8083; candidate recall@20 0.9107. v1 is untouched: `make eval-retrieval` reproduces `eval/retrieval_baseline.json` (sha256 `218fc62d…`, MRR@20 0.8341) exactly [M].
+
+**15.4 Lexical branch, fusion and hybrid candidates (Step 2)**
+
+*Components*
+- **`code_tokenizer.py`** (stdlib):
+  - NFC, then Unicode `\w+` words;
+  - per occurrence, the distinct forms: exact, lowercase, and snake/camel subtokens in lowercase;
+  - never splits letters from digits (`sha256`, `utf8`); no stemming, no stopwords;
+  - outputs are tuples, never iterated sets.
+- **`bm25.py`:** `BM25Index.build(nodes, *, k1=1.2, b=0.75, tokenizer=CODE_TOKENIZER)`, then `.search(query, *, top_k, where=NO_FILTER) -> tuple[LexicalHit(node_id, rank, score), ...]`.
+  - **Scoring:** `idf = ln(1 + (N − df + 0.5)/(df + 0.5))`; document length = source words; each query term counts once; statistics are global.
+  - **Filtering:** applied before scoring; zero scores are dropped; ties break by `node_id`.
+  - **Storage:** in memory and never persisted; nodes are never mutated; IDs must be unique. `.digest` equals the manifest's `node_digest`.
+  - **Text:** per Q4. The recipe's `search_query:` / `search_document:` prefixes never reach this branch.
+- **`fusion.py`:** `rrf(branches, *, k, weights) -> tuple[Fused(node_id, score, ranks), ...]`.
+  - The score is `Σ w / (k + rank)`, with ranks from 1.
+  - Ties break by score, then best rank, then `node_id`.
+  - Empty branches are allowed; a repeated ID is refused.
+  - `k` and the weights are validated (`ConfigurationError`).
+- **`hybrid.py`:** `HybridSearcher(dense, lexical, *, node_digest, top_k, rrf_k, weights)`, `.from_settings(index, lexical, node_digest=…)` and `.candidates(query, *, where=NO_FILTER) -> HybridCandidates`. Each candidate carries `node`, `fused_score`, `vector_rank`, `bm25_rank`, `cosine` and `bm25_score`.
+  - The dense branch is the Phase 3 `search()`; both branches get the same filter.
+  - The union holds at most 2 × `RETRIEVE_TOP_K` candidates, deduplicated, in RRF order.
+  - An unknown ID, or a lexical index built from other nodes, raises `CandidateMismatchError` (exit 35).
+
+*Correctness* [M]
+- A naive BM25 oracle gives the same order and scores (relative error 1e-12) over 30 query × filter cases and a chunked repository.
+- Hand-computed RRF.
+- 6 of 6 mutants killed, each failing its test: no subtokens, case-blind forms, labels indexed, filter ignored, ties by ID only, repeated IDs accepted.
+
+*Corpus* [M], counts only
+
+| Measure | Value |
+|---|---|
+| Node IDs | 658 BM25 IDs = 658 Chroma IDs; digest = manifest |
+| Vocabulary | 6,424 |
+| Source words per node (p50 / p90 / max) | 115 / 221 / 268 |
+| Indexed forms per node (p50 / p90 / max) | 139 / 265 / 349 |
+| Build | 0.18–0.22 s; +4.8 MiB RSS |
+| Search | < 1 ms |
+| Order across `PYTHONHASHSEED` 0, 1, 31337 | Identical (same hash) |
+
+*Dev diagnostic* [M], 34 queries; IDs and positions only, the holdout dropped before computing
+- **Candidate recall:** the union 0.9706, vector@20 0.9118. BM25 alone finds `v2_002` and `v2_016`.
+- **Equal-weight RRF order:** hit@5 0.7647 (unchanged), MRR@5 0.6127 → 0.5588.
+- **3 regressions:** `q05_en` and `q05_es` leave the top 5; `q08_id` drops from #1 to #2.
+- **Spanish:** BM25 finds no relevant chunk for any of the 5 v1 ES queries.
+- **Not tuned:** weights are Steps 5–7. The reranker scores the whole union, so the fused order decides only when the reranker is off.
+
+**15.5 Reranker (Step 3)**
+
+*Model and provisioning*
+- **Model:** `BAAI/bge-reranker-base` at `2cfc18c9415c912f9d8155881c133215df768a70` (`RERANK_MODEL`, `RERANK_REVISION`).
+  - `onnx/model.onnx`: 1,112,459,588 B, sha256 `15b9a8c3da82eddf263df571281166e00e9308fe19d077084b642ebfcaf06d2b`.
+  - `tokenizer.json`: 17,098,107 B, sha256 `9eb652ac4e40cc093272bbbe0f55d521cf67570060227109b5cdc20945a4489e`.
+  - Stored under `data/models/` (git-ignored).
+- **Provisioning:** `make provision-reranker` (`scripts/provision_reranker.py`).
+  - HTTPS only, to `huggingface.co`, `*.huggingface.co` and `*.hf.co`; at most 5 manual redirects; size cap; sha256 check; atomic `os.replace`; idempotent.
+  - Signed CDN URLs never reach the logs.
+
+*Runtime*
+- **Loading:** `load_reranker(model_dir=None, *, batch_size=None, threads=None)`. It verifies size and sha256 on every load (about 0.75 s) and uses `CPUExecutionProvider` only. It never downloads: a missing or modified file raises `RerankerUnavailableError` (exit 36), which names `make provision-reranker`.
+- **Scoring:** `OnnxReranker.rerank(query, candidates, top_n) -> RerankResult`.
+  - The pair is `file_path`, `symbol`, a blank line and the text; only the document is truncated, to 512 XLM-R tokens.
+  - Batches hold ≤ 16 pairs, sorted by length.
+  - Results are ranked by (−logit, `node_id`); the public score is `sigmoid(logit)` as a native float.
+  - A wrong shape or a non-finite logit raises `RerankerInferenceError` (exit 38).
+- **Telemetry fence:** `src/retrieval/ort_loader.py` sets `ORT_DISABLE_TELEMETRY=1` before the only import of onnxruntime. It refuses an onnxruntime already imported without the fence (`TelemetryControlError`, exit 37).
+  - An AST test allows the import in only two places: the loader and the sandboxed control.
+  - The `Makefile` exports the variable, and `tests/conftest.py` sets it as well.
+
+*Parity with the reference stack* [M]: `transformers` + `torch` CPU (owner's Q7)
+- Token IDs identical on 10 of 10 pairs, including 2 truncated at 512 (`only_second`).
+- Max |Δlogit| 1.08e-5, mean 4.95e-6.
+- Batched equals single; same ranking.
+
+*Measurements* [M], fresh process
+
+| Measure | Value |
+|---|---|
+| Load, sha256 included | 2.09 s |
+| RSS | +1.37 GB after loading; peak +2.01 GB |
+| 20 / 40 pairs of ~200 tokens, p50 | 2.22 s / 4.44 s |
+| 20 / 40 pairs of 512 tokens, p50 | 7.64 s / 14.52 s (p95 15.18 s) |
+| 40 real candidates, p95 | 8.7 s idle; 12.1–13.1 s under load (load average 5–8) |
+| Corpus chunks truncated (generic query) | 9 of 658 |
+| Truncated pairs in 20 real queries × 40 | 7 |
+
+**15.6 Filters (Step 4)**
+
+*Components* (`src/retrieval/filters.py`)
+- **`RetrievalFilter(language, file_path, directory)`**, normalized lexically: a leading `./` and a trailing `/` are dropped. Absolute paths, `..`, empty segments and backslashes are refused.
+- **`resolve(requested, Catalog.from_nodes(nodes), languages) -> ResolvedFilter`:**
+  - an unknown file or directory is exit 2;
+  - `directory` matches by segments, so `src/api` never includes `src/api_v2`, and it covers subdirectories;
+  - known values with no common chunk give an empty result, without querying.
+- **One `ResolvedFilter`** gives both the BM25 predicate (`accepts`) and Chroma's `MetadataFilters` (`EQ`, `IN`, AND). An empty `$in` is never sent.
+- **`search(..., where=)`** is additive and keeps `language`. When both are given, `with_language` merges them, and a conflict is exit 2. Logs name the active filters, never their values.
+
+*Evidence* [M]
+- Property tests on synthetic repositories (root, nested directories, a sibling prefix, two languages):
+  - Chroma's IDs with `top_k` = all, BM25's IDs and the predicate's IDs are the same set;
+  - the filtered top-20 equals an exact filtered kNN;
+  - BM25 never returns an excluded node, even when it is the best match.
+- Corpus, counts only: 33 dense filters, then 55 filters on both branches; 0 mismatches.
+
+**15.7 Errors and exit codes** (no collisions; `exit_code_for`)
+
+| Code | Error | When |
+|---|---|---|
+| 2 | `InvalidQueryError` | Query, `top_k` or filter errors, also after loading |
+| 10 | `ConfigurationError` | BM25 `k1` / `b`, RRF `k` and weights, rerank settings (`RERANK_BATCH_SIZE` ≤ 16) |
+| 35 | `CandidateMismatchError` (a `StaleIndexError`) | Duplicate IDs, an ID that the nodes lack, a lexical index of other nodes |
+| 36 | `RerankerUnavailableError`, `ProvisioningError` | Weights missing or not the pinned ones; a failed provisioning |
+| 37 | `TelemetryControlError` | onnxruntime imported outside the fence |
+| 38 | `RerankerInferenceError` | Unusable model output |
+
+**15.8 Controls and evidence** [M], 2026-11-30
+
+*Test battery*
+- `make check`: 1,596 passed, 30 deselected (1,489 before Step 2).
+- `make test-integration`: 25; `make test-corpus`: 18; `make verify-local`: OK, `blocked_attempts=0`.
+- `uv lock --check`: no locked version moved.
+- Corpus at `5c288080c88f0bfec435af0093a5155baaf7f343`, clean.
+
+*Criterion 5, privacy* (Appendix R4–R5)
+
+| Check | Result [M] |
+|---|---|
+| (a) Whole suite under the guard | 0 violations |
+| (b) Fresh interpreter under `NetworkGuard`: import, BM25, real reranker, score | 0 attempts |
+| (b) The same without weights | `RerankerUnavailableError`, exit 36; 0 attempts |
+| (c) `make audit-reranker`, fenced child in `bwrap --unshare-net` with a hostile environment, 35 s hold | 0 network syscalls; no telemetry files |
+| (c) The audit's control | `deviceid` and `onnxruntime.db` written |
+| (c) BM25 + real reranker in `bwrap --unshare-net` | Only the `::1` probe |
+| (c) A full query (hybrid candidates + real reranker) under `strace` | Only `127.0.0.1` (Ollama) and the `::1` probe; `nscd` connects failed with ENOENT |
+| (d) Hostile environment (proxies, `HF_ENDPOINT`, a `.env` in the working directory that names remote Ollama and Chroma hosts, `ORT_DISABLE_TELEMETRY=0` in the sandbox) | No effect; the variable ends at `1` |
+| (e) Temporary `HOME`, `XDG_CACHE_HOME`, `HF_HOME` | 0 writes; `TMPDIR` holds only `uv`'s own 0-byte lock |
+| (f) `Settings._llm` and `Settings._embed_model` | Never resolved (`None`) |
+| (g) Sentinels in the query and the content | 0 in logs |
+| (h) Weights, index and golden files | Out of git; no `.onnxruntime` directory in the user cache |
+| (i) URL audit | Green |
+
+**15.9 Deviations from rag_phase4.md**
+
+| The document | Here | Why |
+|---|---|---|
+| `BM25Retriever.from_defaults(nodes=…)` | Own stdlib BM25 | F4-P4. Its stack (`llama-index-retrievers-bm25`, `bm25s`, `PyStemmer`; spike S-B) stems and drops English stopwords by default, and adds dependencies. There is no filter predicate shared with Chroma |
+| `QueryFusionRetriever(mode="reciprocal_rerank")` | Own pure `rrf()` | [C] Its fusion:<br>• hard-codes `k = 60.0` and has no weights;<br>• merges by `node.hash` (content), not `node_id`;<br>• re-sorts each list by score;<br>• keeps no per-branch ranks |
+| `SentenceTransformerRerank` | ONNX + `tokenizers` adapter | F4-P9: no `torch` (CPU wheel 209,502,657 B); pinned revision and hashes; fails closed |
+| `index.as_retriever(filters=…)` | `search(where=ResolvedFilter)` | One filter for both branches; subdirectories via `$in` |
+| One retriever | Separate modules; `retriever.py` waits for Step 5 | Criterion 6 (SOLID) |
+
+**15.10 Limitations and risks**
+- **Paraphrase bias.** In the first integration design, a distractor that restated the question outranked the answer [M]. The test now uses a changelog distractor. Expect the cross-encoder to reward text that paraphrases the question.
+- **Spanish.**
+  - Reranker: the synthetic ES answer ranked 2nd, logit −10.11 against −7.18 for the EN distractor [M]. The model card lists en and zh.
+  - BM25: finds nothing for the v1 ES queries.
+  - Q3 applies if the model is reconsidered.
+- **RRF with equal weights** lowers dev MRR@5 and makes 3 regressions (15.4). Weights stay untuned until Steps 5–7.
+- **Worst-case latency.** 40 × 512 tokens has p95 15.18 s, just above the amended 15 s. Realistic unions run 8.7–13.1 s, depending on host load. Batch size and threads did not help.
+- **Telemetry depends on the fence.** `NetworkGuard` cannot see native code. `make audit-reranker` is run by hand, not by `make check`.
+- **The holdout.** Its aggregates were printed once, with baseline v2. No per-query holdout rank has been printed or read. The baseline file holds those ranks, so never display it.
+- **Small samples:** 4–8 queries per identifier detail.
+
+**15.11 Definition of Done** [D: rag_phase4.md, Verification]
+
+| # | Criterion | Status |
+|---|---|---|
+| 1 | Vector retrieval in `retriever.py` | ⏳ Step 5 |
+| 2 | Hybrid search with RRF | ✔ as a component (15.4) |
+| 3 | Local cross-encoder | ✔ as a component (15.5) |
+| 4 | Metadata filters | ✔ as a component (15.6); CLI flags in Step 6 |
+| 5 | Tests | ⏳ Step 7 (`tests/test_retrieval.py`) |
+| 6 | Key test | ⏳ Step 7: the F4-P2 verdict on the holdout, against `eval/retrieval_baseline_v2.json` |
+
 ## Appendix: Evidence and reproduction
 
 | # | Command | What it proves |
@@ -1426,6 +1694,12 @@ Loading never takes the build lock, and the `index.loaded` log carries the gener
 | E2 | From a new `mktemp -d` folder, synthetic data only: scripts run with `.venv/bin/python -B` and an empty `HOME`, under `strace -f -e trace=network`; the hostile-`.env` case (V1) inside `bwrap --ro-bind / / --dev /dev --proc /proc --bind <dir> <dir> --unshare-net` | Section 13.7: V1–V7 |
 | E3 | `make test-index-corpus` (pytest `-m integration -rs tests/test_indexing_corpus_integration.py`): the corpus built twice into a temporary store, reloaded in a new process, HNSW against exact kNN | Section 14.6: the key test |
 | E4 | On a synthetic repository indexed into a temporary `VECTOR_STORE_DIR`: `strace -f -qq -e trace=network -o <log> .venv/bin/python -B -m src.indexing.search "<question>" --repo <repo> --rules-file <empty file>` and the same for `-m src.evaluation.retrieval --golden <synthetic golden file>`, with `HOME`, `XDG_CACHE_HOME` and `TMPDIR` in an empty directory | Section 14.6: only loopback to Ollama |
+| R1 | `make golden-check` | 15.3: the owner's golden v2 is valid and meets the quotas (counts only) |
+| R2 | `make eval-retrieval EVAL_FLAGS="--golden eval/retrieval_golden_v2.json --split all --write-baseline <tmp>/v2.json"`, then a script that compares it with `eval/retrieval_baseline_v2.json` and prints booleans only. The same for v1 against `eval/retrieval_baseline.json` | 15.3: both baselines are reproducible except `created_utc` |
+| R3 | `make provision-reranker` (with the owner's OK; `PROVISION_FLAGS=--dry-run` shows what is missing) | 15.5: the pinned files, verified |
+| R4 | `make audit-reranker` | 15.8 (c): fenced child 0 network syscalls; the control writes the telemetry files |
+| R5 | From a new `mktemp -d` folder, synthetic data: a repository indexed into a temporary `VECTOR_STORE_DIR`.<br>• A script runs `HybridSearcher` + `load_reranker` under `strace -f -e trace=network`, with temporary `HOME`, `XDG_CACHE_HOME` and `HF_HOME`, hostile proxies and `HF_ENDPOINT`, and a hostile `.env` in its working directory.<br>• Then BM25 + the reranker in `bwrap --unshare-net` with `ORT_DISABLE_TELEMETRY=0`.<br>• Then the same under `NetworkGuard`, with and without weights | 15.8 (b)–(g) |
+| R6 | `mktemp -d` scripts, counts and IDs only:<br>• BM25 against Chroma IDs; vocabulary, lengths, time and RAM;<br>• order under `PYTHONHASHSEED` 0, 1 and 31337;<br>• 55 filters, BM25 == Chroma == predicate;<br>• the dev diagnostic, with the holdout dropped | 15.4, 15.6 |
 
 C3 is a stdlib-only script, not versioned in this repository, and imports no networking modules. It does not follow symlinks and handles paths as bytes. Per file it records:
 - a binary flag (NUL byte in the first KiB), lines as `count("\n") + 1`, and UTF-8 validity;
