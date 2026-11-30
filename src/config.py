@@ -112,6 +112,12 @@ DEFAULT_RETRIEVE_TOP_K: Final = 20
 DEFAULT_RERANK_TOP_N: Final = 5
 DEFAULT_RERANK_BATCH_SIZE: Final = RERANK_MAX_BATCH
 DEFAULT_RRF_K: Final = 60
+# Phase 4 (Steps 5-7): retrieval modes. The default is decided by the Step 6 ablation on the
+# dev split (owner's rule F4-R6); RETRIEVAL_MODE is the explicit, logged switch (F4-P10).
+RETRIEVAL_MODES: Final = ("vector", "bm25", "hybrid", "vector_rerank", "hybrid_rerank")
+# Gate 2 (2026-12-01): the dev ablation left only `vector` under rule F4-R6 (every other mode
+# regressed some query); the owner kept the rule. The other modes stay selectable.
+DEFAULT_RETRIEVAL_MODE: Final = "vector"
 
 
 def _absolute_home(home: str | None) -> Path | None:
@@ -153,6 +159,8 @@ class Settings:
     rerank_batch_size: int = DEFAULT_RERANK_BATCH_SIZE
     rrf_k: int = DEFAULT_RRF_K
     rerank_model_dir: Path = DEFAULT_RERANK_MODEL_DIR
+    # Phase 4 (Steps 5-7)
+    retrieval_mode: str = DEFAULT_RETRIEVAL_MODE
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
@@ -178,6 +186,9 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         rerank_batch_size=_parse_batch_size(env),
         rrf_k=_parse_positive_int(env, "RRF_K", DEFAULT_RRF_K),
         rerank_model_dir=_parse_project_path(env, "RERANK_MODEL_DIR", DEFAULT_RERANK_MODEL_DIR),
+        retrieval_mode=_parse_choice(
+            env, "RETRIEVAL_MODE", DEFAULT_RETRIEVAL_MODE, RETRIEVAL_MODES
+        ),
     )
 
 
@@ -285,6 +296,13 @@ def _parse_positive_int(env: Mapping[str, str], name: str, default: int) -> int:
         raise ConfigurationError(f"{name}={raw!r} is not an integer (tokens).") from exc
     if value <= 0:
         raise ConfigurationError(f"{name}={raw!r} must be an integer greater than 0.")
+    return value
+
+
+def _parse_choice(env: Mapping[str, str], name: str, default: str, choices: tuple[str, ...]) -> str:
+    value = _read(env, name, default)
+    if value not in choices:
+        raise ConfigurationError(f"{name}={value!r} must be one of {list(choices)}.")
     return value
 
 
@@ -425,3 +443,5 @@ RERANK_TOP_N: Final[int] = SETTINGS.rerank_top_n
 RERANK_BATCH_SIZE: Final[int] = SETTINGS.rerank_batch_size
 RRF_K: Final[int] = SETTINGS.rrf_k
 RERANK_MODEL_DIR: Final[Path] = SETTINGS.rerank_model_dir
+# Phase 4 (Steps 5-7)
+RETRIEVAL_MODE: Final[str] = SETTINGS.retrieval_mode

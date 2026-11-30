@@ -169,3 +169,40 @@ AUDIT_FLAGS ?=
 .PHONY: audit-reranker
 audit-reranker: ## Audit: reranker makes no network call and no telemetry (bwrap + strace; ~1 min)
 	$(UV_RUN) python -m scripts.audit_reranker $(AUDIT_FLAGS)
+
+# --- Retrieval (Phase 4, Steps 5-7) ------------------------------------------------------------
+# One query through the complete retriever: loads the verified index with the current nodes
+# (drift checked, never re-indexes), builds the retriever once, prints locations, scores and
+# per-branch ranks; code only with --show. The query is never logged. Needs local Ollama, and
+# the reranker weights for the *_rerank modes. Example:
+#   make retrieve RETRIEVE_FLAGS='"how is the config loaded?" --mode hybrid --directory src'
+RETRIEVE_FLAGS ?=
+.PHONY: retrieve
+retrieve: ## Retrieve with the configured mode (needs Ollama; weights for *_rerank; code only with --show)
+	@$(UV_RUN) python -m src.retrieval.cli $(RETRIEVE_FLAGS)
+
+# --- Ablation (Phase 4, Step 6) ----------------------------------------------------------------
+# Every mode on the golden v2 *dev* split through the same pipeline retrieve() runs; writes
+# eval/retrieval_ablation_dev.json (IDs, ranks and aggregates; never overwritten without
+# --overwrite) and applies the owner's rule F4-R6. The holdout is never read. Needs local
+# Ollama and the reranker weights; ~5-10 min (the rerank modes dominate).
+ABLATION_FLAGS ?=
+.PHONY: ablation
+ablation: ## Ablation of the retrieval modes on dev + decision rule (needs Ollama and weights; ~5-10 min)
+	@$(UV_RUN) python -m src.evaluation.ablation $(ABLATION_FLAGS)
+
+# --- Key test F4-P2 (Phase 4, Step 7) ----------------------------------------------------------
+# freeze-retrieval records the frozen configuration (mode, effective settings, sha256 of
+# src/retrieval/) in eval/retrieval_frozen.json, after the owner's Gate 2 OK. key-test judges
+# that configuration on all 56 golden v2 queries against eval/retrieval_baseline_v2.json and
+# writes eval/retrieval_verdict.json (aggregates, counts and booleans only; never per-query
+# holdout ranks). It fails, never skips, if an input or a hash differs. Only ONE frozen
+# configuration is ever judged on the holdout (owner's F4-R8). Needs Ollama (and weights for
+# the *_rerank modes).
+KEY_FLAGS ?=
+.PHONY: freeze-retrieval key-test
+freeze-retrieval: ## Record the frozen retrieval configuration (owner's Gate 2 OK; never overwritten silently)
+	@$(UV_RUN) python -m src.evaluation.key_test --freeze $(KEY_FLAGS)
+
+key-test: ## Key test F4-P2 on the holdout (frozen configuration only; aggregates and booleans; needs Ollama)
+	@$(UV_RUN) python -m src.evaluation.key_test $(KEY_FLAGS)

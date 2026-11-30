@@ -63,7 +63,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Final, Protocol, TextIO
+from typing import TYPE_CHECKING, Final, Protocol, TextIO
 
 from llama_index.core import VectorStoreIndex
 from llama_index.core.schema import BaseNode
@@ -86,6 +86,10 @@ from src.evaluation.relevance import (
 from src.indexing.manifest import IndexManifest
 from src.logging_config import configure_logging
 from src.network_guard import NetworkGuard
+
+if TYPE_CHECKING:
+    from src.indexing.loading import LoadResult
+    from src.retrieval.retriever import Mode, RetrievalPipeline
 
 logger = logging.getLogger("src.evaluation.retrieval")
 
@@ -430,6 +434,7 @@ class RankedChunk:
     node_id: str
     cosine: float | None
     text: str
+    score: float | None = None  # Phase 4: the reranker's public score (None without one)
 
 
 class Retriever(Protocol):
@@ -460,6 +465,45 @@ class VectorRetriever:
             )
             for h in search(self._index, query, top_k=depth)
         ]
+
+
+class PipelineRetriever:
+    """Phase 4, Step 6: the evaluator's view of the *same* composition ``retrieve()`` runs.
+
+    It calls :meth:`RetrievalPipeline.run` with a fixed mode and returns everything the mode
+    produced (the whole union, reranked or fused, up to ``max(depth, 2 * branch top-k)``),
+    so the metrics at depth 20 and the candidate recall see what ``retrieve()`` cuts from.
+    BM25-only candidates have no cosine: it stays ``None``, never invented.
+    """
+
+    def __init__(self, pipeline: RetrievalPipeline, mode: Mode) -> None:
+        self._pipeline = pipeline
+        self._mode = mode
+
+    @property
+    def name(self) -> str:
+        return f"retriever-{self._mode.value}"
+
+    def rank(self, query: str, depth: int) -> Sequence[RankedChunk]:
+        limit = max(depth, 2 * self._pipeline.settings.branch_top_k)
+        report = self._pipeline.run(query, mode=self._mode, top_n=limit)
+        chunks = []
+        for item in report.items:
+            metadata = item.node.metadata
+            symbol = metadata.get("symbol")
+            chunks.append(
+                RankedChunk(
+                    str(metadata["file_path"]),
+                    int(metadata["start_line"]),
+                    int(metadata["end_line"]),
+                    None if symbol is None else str(symbol),
+                    item.node_id,
+                    item.cosine,
+                    item.node.get_content(),
+                    item.score,
+                )
+            )
+        return chunks
 
 
 # --- evaluation --------------------------------------------------------------------------------
@@ -759,7 +803,28 @@ def _parser() -> argparse.ArgumentParser:
         default=DEFAULT_GOLDEN,
         help="with --check-only: the v1 file, whose IDs are not counted as new",
     )
+    parser.add_argument(
+        "--mode",
+        choices=("vector", "bm25", "hybrid", "vector_rerank", "hybrid_rerank"),
+        help="Phase 4: evaluate this mode of the complete retriever instead of Phase 3's "
+        "vector search (baselines stay vector-only)",
+    )
     return parser
+
+
+def _pipeline_retriever(loaded: LoadResult, nodes: Sequence[BaseNode], mode_name: str) -> Retriever:
+    """The Step 5 composition for ``mode_name``, built once over the loaded, verified index."""
+    from src.retrieval.retriever import Mode, RetrievalSettings, build_retriever
+
+    mode = Mode(mode_name)
+    configured = RetrievalSettings.from_config()
+    settings = RetrievalSettings(
+        mode, configured.top_n, configured.branch_top_k, configured.rrf_k, configured.weights
+    )
+    pipeline = build_retriever(
+        loaded.index, nodes, node_digest=loaded.manifest.node_digest, settings=settings
+    )
+    return PipelineRetriever(pipeline, mode)
 
 
 def _v1_ids(path: Path) -> frozenset[str]:
@@ -861,6 +926,10 @@ def main(argv: Sequence[str] | None = None, *, stdout: TextIO | None = None) -> 
             "USAGE",
             "the baseline exists; overwriting it is an owner decision (--overwrite-baseline)",
         )
+    if args.mode is not None and args.write_baseline is not None:
+        return _fail(
+            out, USAGE_ERROR, "USAGE", "baselines are vector-only; drop --mode to write one"
+        )
     try:
         data = args.golden.read_bytes()
     except OSError as error:
@@ -885,7 +954,10 @@ def main(argv: Sequence[str] | None = None, *, stdout: TextIO | None = None) -> 
                     raise GoldenQueriesError(f"no queries in split {args.split!r}")
                 loaded = load_index_with_report(nodes, repo_path=repo)
                 try:
-                    result = evaluate(queries, VectorRetriever(loaded.index), languages)
+                    chosen: Retriever = VectorRetriever(loaded.index)
+                    if args.mode is not None:
+                        chosen = _pipeline_retriever(loaded, nodes, args.mode)
+                    result = evaluate(queries, chosen, languages)
                 finally:
                     loaded.close()
                 if args.review_dir is not None:
