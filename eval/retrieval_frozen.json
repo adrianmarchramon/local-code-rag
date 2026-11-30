@@ -1,0 +1,38 @@
+{
+  "format": "local-code-rag/retrieval-frozen",
+  "version": 1,
+  "created_utc": "2026-11-30T23:29:03+00:00",
+  "settings": {
+    "mode": "vector",
+    "top_n": 5,
+    "branch_top_k": 20,
+    "rrf_k": 60,
+    "rrf_weights": {
+      "vector": 1.0,
+      "bm25": 1.0
+    },
+    "rerank_model": "BAAI/bge-reranker-base",
+    "rerank_revision": "2cfc18c9415c912f9d8155881c133215df768a70",
+    "rerank_files": {
+      "onnx/model.onnx": "15b9a8c3da82eddf263df571281166e00e9308fe19d077084b642ebfcaf06d2b",
+      "tokenizer.json": "9eb652ac4e40cc093272bbbe0f55d521cf67570060227109b5cdc20945a4489e"
+    },
+    "rerank_max_length": 512,
+    "embedding_model": "nomic-embed-text",
+    "relevance_rule": "chunk-level: same file and 2*overlap >= min(chunk_lines, answer_lines), with overlap = max(0, min(chunk_end, answer_end) - max(chunk_start, answer_start) + 1); lines 1-based and inclusive"
+  },
+  "code_sha256": {
+    "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "bm25.py": "276367df949d6aa38c789fbf01e4ac273aa46f2e98fa9ef867039c6ec26ef565",
+    "cli.py": "ae313a15cbfaeda7ef314149d49bbd566373069f50dfeb76aa6192a606278fd4",
+    "code_tokenizer.py": "fd7176f87ed6ddeaaa40f3efe4d366f8cac2071a6e24c1c3d84d58ee2be4f908",
+    "filters.py": "66d73541a2b68f4c03f0eb42c63438ccf1dff5ce918c772c013fb3022830b11b",
+    "fusion.py": "f71061923282d6fa658c74d9fb42f3bf1e866449d65320c821376de878e9a6f2",
+    "hybrid.py": "2095935f8fe4bf09b8410a0102dbf88a70ff79a7eb28bc9c1065deb34eefaacd",
+    "ort_loader.py": "b6f90a936de3d2df0239a9098d1d9ee88b0324858f0e74ef9eb0351fec714457",
+    "reranker.py": "96e8514f3a5c791848580015c70f8360973b06525691c00f3c34bebbc56eea6d",
+    "retriever.py": "dcfe2b10831f8cad815180f13c545bfe4b3f8c7066547a063eaa44b7bc64366d"
+  },
+  "baseline_sha256": "d6228d97da5dbc2de6734d3bd3e0260aa3a24c5429ca426ce3ba013b6dbdd23a",
+  "golden_sha256": "7b172145fddd3cd2785afa7484711e78596bf6d9bee71bb9c14117fac3041b23"
+}
