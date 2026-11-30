@@ -302,6 +302,28 @@ def test_the_factory_verifies_then_builds_a_cpu_only_quiet_session(tmp_path: Pat
     assert "onnxruntime" not in sys.modules
 
 
+def test_the_factory_loads_from_a_read_only_directory(tmp_path: Path) -> None:
+    """Phase 4 Step 5 (F4-R4): weights mounted read-only (Docker) load without any write."""
+    directory, files = _model_dir(tmp_path)
+    paths = [directory / f.path for f in files]
+    for path in paths:
+        path.chmod(0o400)
+    for folder in (directory / "onnx", directory):
+        folder.chmod(0o500)
+    try:
+        reranker = load_reranker(directory, files=files, ort_loader=_FakeOrt)
+
+        assert reranker.rerank("token", [_cand("n1", "answer")], top_n=1).ranked
+        assert sorted(p.name for p in directory.rglob("*")) == [
+            "model.onnx",
+            "onnx",
+            "tokenizer.json",
+        ]
+    finally:
+        for folder in (directory, directory / "onnx"):
+            folder.chmod(0o700)
+
+
 @pytest.mark.parametrize("damage", ["missing", "size", "content", "symlink"])
 def test_the_factory_refuses_missing_or_altered_files_before_onnxruntime(
     tmp_path: Path, damage: str

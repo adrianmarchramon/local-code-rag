@@ -39,6 +39,11 @@ SCAFFOLDED_MODULES: tuple[str, ...] = (
     "src.retrieval.bm25",
     "src.retrieval.fusion",
     "src.retrieval.hybrid",
+    # Phase 4 (Steps 5-7, appended)
+    "src.settings",
+    "src.retrieval.cli",
+    "src.evaluation.ablation",
+    "src.evaluation.key_test",
 )
 
 

@@ -71,6 +71,12 @@ IMPORTS_UNDER_GUARD: tuple[str, ...] = (
     "src.retrieval.bm25",
     "src.retrieval.fusion",
     "src.retrieval.hybrid",
+    # Phase 4 Steps 5-7 (appended)
+    "src.settings",
+    "src.retrieval.retriever",
+    "src.retrieval.cli",
+    "src.evaluation.ablation",
+    "src.evaluation.key_test",
 )
 
 _CHILD = textwrap.dedent(
