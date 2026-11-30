@@ -46,6 +46,7 @@ REQUIRED_H2 = (
     "## 13. Phase 3 — Embeddings and indexing (Steps 1\u20134)",  # \u2013: en dash
     "## 14. Phase 3 — Steps 5\u20137 and closure",  # \u2013: en dash
     "## 15. Phase 4 — Retrieval (Steps 1\u20134)",  # \u2013: en dash
+    "## 16. Phase 4 — Retrieval (Steps 5\u20137 and closure)",  # \u2013: en dash
 )
 USER_PATH = re.compile(r"/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\", re.IGNORECASE)
 
@@ -188,5 +189,25 @@ def test_document_names_the_phase4_pins_exit_codes_and_targets() -> None:
         "`make provision-reranker`",
         "`make audit-reranker`",
         "`ORT_DISABLE_TELEMETRY=1`",
+    ):
+        assert name in text
+
+
+def test_document_names_the_phase4_steps5_7_default_targets_and_records() -> None:
+    """Section 16 must follow the code: the default mode, the switch, targets and records."""
+    text = "\n".join(_doc_lines())
+
+    assert f"| `{config.DEFAULT_RETRIEVAL_MODE}` (**default**) |" in text
+    for mode in config.RETRIEVAL_MODES:
+        assert f"`{mode}`" in text
+    for name in (
+        "`RETRIEVAL_MODE`",
+        "`configure_local_models()`",
+        "`make retrieve",
+        "`make ablation`",
+        "`make freeze-retrieval`",
+        "`make key-test`",
+        "`eval/retrieval_ablation_dev.json`",
+        "`eval/retrieval_frozen.json`",
     ):
         assert name in text

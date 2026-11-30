@@ -194,6 +194,7 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 | Parity reference: install (266,214,366 B), deleted afterwards | 2026-11-29 15:22:54–15:23:19Z | pypi.org, files.pythonhosted.org, download-r2.pytorch.org | Package names and versions, uv's User-Agent | 4 / Step 3 | [M] |
 | Parity reference: weights and JSON of the same revision (1,112,207,661 B), deleted afterwards; only synthetic pairs were scored, offline | 2026-11-29 15:23:35–15:25:24Z | huggingface.co and its CDN | HTTP GETs; no repository data | 4 / Step 3 | [M] |
 | Phase 4 Steps 1–4 at run time (golden check, baseline v2, BM25, hybrid candidates, reranker, audits) | 2026-11-29/30 | none | Nothing: loopback to Ollama only; the reranker runs with no network | 4 / Steps 1–4 | [M] |
+| Phase 4 Steps 5–7: no download, no installation, no documentation read; at run time loopback to Ollama only (ablation, CLI, integration tests, audits) | 2026-11-30/12-01 | none | Nothing | 4 / Steps 5–7 | [M] |
 
 **3.4 Controls matrix**
 
@@ -217,6 +218,9 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 | `onnxruntime` telemetry fence (`src/retrieval/ort_loader.py`) | Sets `ORT_DISABLE_TELEMETRY=1` before the only import. Refuses an onnxruntime imported elsewhere (exit 37). An AST test forbids other imports. `make` exports the variable | Code outside `src` and `scripts`; a future onnxruntime that ignores the variable | `tests/test_ort_loader.py`, `tests/test_ort_fence.py` [M] |
 | Reranker network audit (`make audit-reranker`): `bwrap --unshare-net` + `strace -f`, hostile environment, ≥ 30 s hold, negative control | Native code of onnxruntime and tokenizers: 0 network syscalls, no telemetry files. The control (without the variable) must write `deviceid` and `onnxruntime.db` | Run by hand, not by `make check`. Without `bwrap` or `strace` the audit fails; it never skips | 15.8 [M] |
 | Pinned reranker files (`make provision-reranker`; `verify_files` at every load) | HTTPS to `huggingface.co` / `*.hf.co` only, manual redirects, size cap, sha256, atomic replace. Size and sha256 are checked on every load; nothing is downloaded at run time | The CDN's own behaviour during provisioning | `tests/test_provision_reranker.py`, `tests/test_reranker.py` [M] |
+| Retriever identity check (`verify_identity`, at every build) | The nodes given to `retrieve()` are exactly the index's: IDs and EMBED-string sha256, read back from the store (exit 35 otherwise) | A store that cannot list its nodes (refused, exit 34) | `tests/test_retrieval.py` [M] |
+| `configure_local_models()` | LlamaIndex's globals never resolve OpenAI or a silent mock (`IS_TESTING`, `None`); any LLM use before Phase 5 fails closed | Code that builds its own LLM or embedder | `tests/test_settings.py` [M] |
+| Read-only weights contract | The reranker loads and scores from a read-only mount with no network; nothing is written | Container permissions for another user [H] (16.5) | `tests/test_weights_contract_integration.py` [M] |
 
 **3.5 Reproducing the audit:** see the Appendix, items A1–A5.
 
@@ -647,6 +651,11 @@ Phase 1 is closed. Final results on the corpus are those of 8.7 and 9.6: 88 file
 | R4 | `end_line = count("\n", 0, end_char_idx) + 1` points one line too far when a chunk ends with its newline | [D: rag_phase2.md Step 4] | Test start and end lines against the source |
 | R5 | `nomic-embed-text` accepts 2048 tokens, visible metadata included (95 characters for the longest path) | 2.3, 8.5 | Keep chunk plus metadata under the cap |
 | R6 | Default node IDs are `uuid4`: re-indexing into a persistent store would duplicate chunks; Qdrant needs UUID or integer point IDs [H] | [D: rag_phase3.md Step 5], [D: rag_generalRoadmap.md §5] | A deterministic `id_func` (for example a UUID5 of path and position) |
+| R7 | `make retrieve RETRIEVE_FLAGS='"<question>" --mode <mode> [--language/--file/--directory] [--show]'` | 16.6: one query through the complete retriever (code only with `--show`) |
+| R8 | `make ablation` (and `ABLATION_FLAGS="--out <tmp>/a.json"` for a second run, compared by a script that prints booleans) | 16.7: the dev ablation, the rule and its determinism; the vector control against baseline v2 dev |
+| R9 | `make freeze-retrieval` (owner's OK), then `make key-test` (one frozen configuration, judged once on the holdout) | 16.8: the frozen record and the F4-P2 verdict (not run on 2026-12-01, 16.10) |
+| R10 | `make test-integration` | 16.5 and 16.8: the read-only weights contract and the real-model retrieval test |
+| R11 | From a new `mktemp -d` folder, synthetic repository indexed with the real embedder into a temporary `VECTOR_STORE_DIR`: a script and the CLI under `strace -f -e trace=network` with temporary `HOME`, `XDG_CACHE_HOME`, `HF_HOME`, a hostile environment and a hostile `.env` in the working directory; then fake embedder + real reranker in `bwrap --unshare-net` with `ORT_DISABLE_TELEMETRY=0` | 16.11 |
 | R7 | The doc's chunker uses `except Exception` and `print` | [D: rag_phase2.md Step 6] | Ruff `BLE`/`T20`: narrow the exception; reuse the loader's CLI pattern |
 | R8 | No line-length heuristic: a one-line file reaches the splitter whole | 9.10 | Check how `CodeSplitter` handles a line longer than `max_chars` [H] |
 | R9 | The bundled NLTK and tiktoken data work offline only in a `.venv` without hardlinks or group write | 8.1 | Add dependencies with `umask 022`, or run `make install` afterwards; never set `NLTK_DATA` or `TIKTOKEN_CACHE_DIR` |
@@ -1657,12 +1666,258 @@ For all 56 queries: file hit@1 0.7679, hit@5 0.8571, MRR@20 0.8083; candidate re
 
 | # | Criterion | Status |
 |---|---|---|
-| 1 | Vector retrieval in `retriever.py` | ⏳ Step 5 |
+| 1 | Vector retrieval in `retriever.py` | ✔ 2026-12-01 (16.10) |
 | 2 | Hybrid search with RRF | ✔ as a component (15.4) |
 | 3 | Local cross-encoder | ✔ as a component (15.5) |
-| 4 | Metadata filters | ✔ as a component (15.6); CLI flags in Step 6 |
-| 5 | Tests | ⏳ Step 7 (`tests/test_retrieval.py`) |
-| 6 | Key test | ⏳ Step 7: the F4-P2 verdict on the holdout, against `eval/retrieval_baseline_v2.json` |
+| 4 | Metadata filters | ✔ as a component (15.6); CLI flags since Step 6 (16.6) |
+| 5 | Tests | ✔ 2026-12-01 (16.8) |
+| 6 | Key test | ⏳ not judged: the Gate 2 rule kept `vector` (16.7, 16.10) |
+
+## 16. Phase 4 — Retrieval (Steps 5–7 and closure)
+
+Built 2026-11-30 to 2026-12-01 on `341e833` (Steps 1–4, pushed). Steps 5–7 compose, test and judge the Step 1–4 components. **Outcome:** the composition is built and verified, and every component is implemented, tested and selectable. Under the owner's rule the dev ablation keeps `vector` as the default, so the F4-P2 key test was not run on the holdout, and **Phase 4 stays open** (16.10).
+
+**16.1 Decisions** (all [U])
+
+| ID | Decision | Date |
+|---|---|---|
+| F4-R1 | One composition built once. `retrieve()` is a facade over a **one-entry cache** with a lock and `reset()`. The key is the index (identity, strong reference) + the digest of `nodes` + the settings. The reranker loads once per process | 2026-11-30 |
+| F4-R2 | `nodes` are checked **against the index's own collection** through the public `vector_store.get_nodes()`: node IDs plus the sha256 of each EMBED string. Any difference is exit 35 | 2026-11-30 |
+| F4-R3 | `configure_local_models()`: `Settings.embed_model = get_embedding_model()` (a safety net; our code passes the embedder explicitly) and `Settings.llm` = a fail-closed LLM (`ConfigurationError`, exit 10). This amends "never `Settings.embed_model`" | 2026-11-30 |
+| F4-R4 | Docker weights: the contract only. Provisioned on the host and mounted read-only at `RERANK_MODEL_DIR`; tested from a read-only mount without network | 2026-11-30 |
+| F4-R5 | `score` is `None` without a reranker (no comparable scale); the per-branch details are in the report | 2026-11-30 |
+| F4-R6 | The rule, fixed before measuring: dev only; discard any mode with a regression against `vector`; then the highest chunk MRR@5; ties go to hit@5, then fewer components, then the lower p95; if only `vector` is left, stop | 2026-11-30 |
+| F4-R7 | A new CLI, `src/retrieval/cli.py`; `src.indexing.search` is unchanged | 2026-11-30 |
+| F4-R8 | If the key test fails: stop, `vector` becomes the default, and a new version is judged with a new holdout | 2026-11-30 |
+| Policies | Approved en bloc, with four additions:<br>• `RETRIEVAL_MODE` is the explicit, logged switch (exit 10 if invalid);<br>• the fail-closed LLM raises `ConfigurationError`, with no new error class;<br>• `top_n = RERANK_TOP_N` in every mode;<br>• the ablation and the frozen record are versioned under `eval/` | 2026-11-30 |
+| Gate 2 | Rule as is: default `vector`, frozen. The key test is **not** run (it cannot pass by definition). The holdout stays unspent and DoD 6 stays ⏳. No RRF weight tuning | 2026-12-01 |
+| Integration | The real-model test asserts only what the frozen configuration guarantees. `hybrid_rerank`'s position on the conceptual question is recorded as a finding (16.8), not asserted. The assertion was dropped after the first run, with the owner's OK | 2026-12-01 |
+| Gate 3 | Owner's review of the frozen mode: "Yes, confirmed" (16.9) | 2026-12-01 |
+
+**16.2 Composition and lifecycle (Step 5)**
+
+*Components* (`src/retrieval/retriever.py`)
+- **`build_retriever(index, nodes, *, node_digest=None, settings=None, reranker=None, dense=None)`** does the one-off I/O:
+  1. `verify_identity` (F4-R2);
+  2. `BM25Index.build`;
+  3. `node_digest` must equal the BM25 digest when the caller has a `LoadResult`;
+  4. the reranker loads at build time when the mode reranks, so missing weights are exit 36 there, never later or silently.
+- **`RetrievalPipeline.run(query, *, language, filters, mode, top_n) -> RetrievalReport`** answers one query.
+  - The dense branch is the Phase 3 `search()`; the lexical branch is `BM25Index`; they are fused by `HybridSearcher` and reranked when the mode says so.
+  - One resolved filter reaches both branches. A filter that nothing satisfies returns `[]`, with no embedding or scoring.
+- **`RerankerSlot`** holds one reranker per process and runs one inference at a time (RAM, 16.7).
+- **`RetrieverCache`** is the one-entry cache. A changed key rebuilds and releases the old pipeline; a failed build leaves nothing behind.
+
+*Facade*
+- `retrieve(index, nodes, query, language=None, *, filters=None, mode=None, top_n=None) -> list[NodeWithScore]` (the Phase 5 contract).
+- `retrieve_with_report(...)` adds the mode, the per-branch ranks, the fused score, the logit, the truncated pairs, the counts and the time of each stage.
+- `reset()`.
+- An empty query is a usage error before any build.
+
+*Contract*
+- `NodeWithScore.node` is the object in `nodes`, never copied or mutated.
+- `get_content()` is the chunk text, with no recipe prefix.
+- `retrieve()` never writes to disk, never re-indexes and never reads LlamaIndex `Settings`.
+
+**16.3 Modes and score**
+
+| Mode | Components | `score` |
+|---|---|---|
+| `vector` (**default**) | Dense (Phase 3 `search()`) | `None` |
+| `bm25` (diagnostic) | BM25 | `None` |
+| `hybrid` | Dense + BM25, RRF | `None` |
+| `vector_rerank` | Dense, reranked | `sigmoid(logit)`, native float, ordered by logit |
+| `hybrid_rerank` | Dense + BM25, the whole union reranked | `sigmoid(logit)` |
+
+Every mode returns `RERANK_TOP_N` (5) items. `RETRIEVAL_MODE` selects the default; the factory logs `mode` and `mode_source` (`retriever.built`). Logs carry the mode, the active filter names, counts and times, never the query or the content.
+
+**16.4 Settings (`src/settings.py`)** [C]. LlamaIndex resolves an unset LLM or embedder to OpenAI (an import error here). With `IS_TESTING` set it resolves to `MockLLM` / `MockEmbedding` silently, and with `None` to the same mocks plus a `print`. `configure_local_models()` closes those paths:
+- it is idempotent and does no I/O;
+- the LLM, `LocalLLMNotConfigured`, refuses `complete`, `stream_complete`, `chat` and their async variants with a message that points to Phase 5.
+
+**16.5 Reranker weights for Docker (contract, F4-R4)**
+- The weights are provisioned once on the host (`make provision-reranker`) and mounted read-only at `RERANK_MODEL_DIR`. Nothing is downloaded or written at run time.
+- `tests/test_weights_contract_integration.py` loads and scores the real weights inside `bwrap` with the whole filesystem read-only and no network namespace: 2 pairs scored, the directory not writable, `ORT_DISABLE_TELEMETRY=1`.
+- A hermetic test loads from a 0500/0400 directory.
+- **Open for Phase 8** [H]: the files are 0600 in directories 0700, owned by the host user. A container user (`appuser`) needs read access, for example through the mount's ownership or a group. `load_reranker` rejects symlinks, so mount the real files.
+
+**16.6 CLI (Step 6, F4-R7)**
+- **Invocation:** `python -m src.retrieval.cli QUERY|- [--mode] [--language] [--file] [--directory] [--top-n] [--repo] [--rules-file] [--json | --show]`; also `python -m src.retrieval.retriever` and `make retrieve RETRIEVE_FLAGS=...` (no echo).
+- **Loading:** `load_index_with_report(nodes=...)`, so drift is checked; it never re-indexes. It sets `ORT_DISABLE_TELEMETRY` at the start of `main` and runs under `NetworkGuard`.
+- **Output:**
+  - rank, score (`-` without a reranker), vector and BM25 ranks, path, lines and symbol;
+  - code only with `--show`, with control characters escaped;
+  - `--json` never includes code.
+- **Exit codes:** the documented ones; 2 for usage and filter errors. Tested on synthetic repositories only.
+
+**16.7 Measurements** [M]
+
+*Step 5, with real models and the real index read-only.* 22 generic engineering questions, not derived from the corpus, in `hybrid_rerank` (the most expensive mode); load average about 10.
+
+| Measure | Value |
+|---|---|
+| Build (identity + BM25 + reranker load) | 2.12 s |
+| First query | 7.37 s |
+| Sequential | p50 7.92 s, **p95 9.13 s**, max 9.38 s (budget F4-P3 ≤ 15 s ✔) |
+| Candidates per query | p50 37, max 40; 8 truncated pairs in total |
+| Peak RAM added | **2,174 MiB (2.28 GB**, budget ≤ 2.5 GB ✔; margin about 210 MiB) |
+| 4 concurrent requests | Per request p50 35.5 s, p95 39.2 s; 198 s for 22; no extra RAM, because inference is serialized: the cost is queueing |
+| Identity check | `nodes_digest` 1.7 ms; `get_nodes()` 30–80 ms; 658/658 IDs and EMBED strings identical |
+
+*Controls.*
+- `make eval-retrieval` (v1) is identical to `eval/retrieval_baseline.json` except `created_utc`.
+- The composition's `vector` mode reproduces the 34 dev entries of `eval/retrieval_baseline_v2.json`.
+- The evaluator's adapter (`PipelineRetriever`) returns the same top 5 as `retrieve()` in every mode.
+
+*Dev ablation* (`make ablation`, `eval/retrieval_ablation_dev.json`; 34 queries, chunk level; two runs identical except the times)
+
+| Mode | hit@1 | hit@3 | hit@5 | MRR@5 | MRR@20 | Recall | ES hit@5 | EN hit@5 | Regressions | p95 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `vector` | 0.5294 | 0.7059 | 0.7647 | 0.6127 | 0.6263 | 0.9118 | 0.6429 | 0.85 | 0 | 0.10 s |
+| `bm25` | 0.2647 | 0.6176 | 0.7059 | 0.4436 | 0.4573 | 0.8235 | 0.5 | 0.85 | 9 | 0.00 s |
+| `hybrid` | 0.4412 | 0.6471 | 0.7647 | 0.5588 | 0.5817 | 0.9706 | 0.6429 | 0.85 | 3 | 0.10 s |
+| `vector_rerank` | 0.5 | 0.6471 | 0.7941 | 0.6025 | 0.6157 | 0.9118 | 0.7143 | 0.85 | 2 | 7.03 s |
+| `hybrid_rerank` | 0.5294 | 0.6765 | 0.8235 | 0.627 | 0.6446 | 0.9706 | 0.7143 | 0.90 | 5 | 12.99 s |
+
+*Regressions* (dev IDs only):
+- `hybrid`: `q05_en`, `q05_es` (leave the top 5), `q08_id` (identifier loses #1);
+- `vector_rerank`: `q02_es`, `v2_005` (leave the top 5);
+- `hybrid_rerank`: `q02_es`, `q05_es`, `v2_005`, `v2_006` (leave the top 5), `v2_020` (identifier loses #1).
+
+*The rule (F4-R6).* Every mode except `vector` has a regression, so only `vector` is left: **stop**. The owner kept the rule (Gate 2), so the default is `vector`.
+
+`hybrid_rerank` has the best aggregates except hit@3 (hit@5 from 26 to 28 queries: 6 enter the top 5 and 4 leave it), but it breaks 5 queries. RRF weights were not tuned: they change only `hybrid`, because the reranker scores the whole union, which is the same for any weights [C].
+
+**16.8 Tests and the key test (Step 7)**
+
+*Hermetic tests*
+- **Files:**
+  - `tests/test_retrieval.py` (32 cases), with spies that count builds, loads, dense calls, BM25 searches and reranker calls;
+  - `tests/test_settings.py`, `tests/test_retrieval_cli.py`, `tests/test_ablation.py`, `tests/test_key_test.py`.
+- **What `tests/test_retrieval.py` covers:**
+  - each mode calls exactly its components;
+  - an identifier sunk by the dense branch is rescued by BM25;
+  - the reranker reorders the fused list;
+  - filters hold in both branches (`src/api` never covers `src/api_v2`);
+  - build and load happen once over N queries; a changed index, nodes or settings rebuild;
+  - a mismatched pair is exit 35 (extra, missing, changed text, changed symbol); a rerank mode without weights is exit 36, never degraded;
+  - score type and range; the Phase 5–7 calls;
+  - the same order across two hash seeds and under concurrency;
+  - disk unchanged; sentinels absent from DEBUG logs.
+- **Mutation check** (a throwaway plugin; nothing left in the code): 6 of 6 mutants killed.
+
+  | Mutant | Tests that fail |
+  |---|---|
+  | BM25 empty | 3 |
+  | BM25 ignores the filter | 6 |
+  | Reranker keeps the incoming order | 4 |
+  | Rerank modes degrade silently | 10 |
+  | Identity unchecked | 5 |
+  | Cache off | 2 |
+
+*Real models* (`tests/test_retrieval_integration.py`, `integration`, no skip)
+- **The repository:** synthetic, with the document's `validate_token` scenario (5 distractors that share "token" or "validate") and a conceptual question whose answer shares no word with it, next to a FAQ that does.
+- **Positions of the answer:**
+
+  | Question | `vector` | `hybrid` | `vector_rerank` | `hybrid_rerank` |
+  |---|---|---|---|---|
+  | Identifier | 1 | 1 | 1 | 1 |
+  | Conceptual (EN) | 1 | 2 | 2 | **2** |
+  | Conceptual (ES, recorded only) | 1 | 5 | 1 | 1 |
+
+- **The finding:** `hybrid_rerank` put the FAQ that paraphrases the question first (the bias of 15.10). That assertion was dropped with the owner's OK (16.1); the fragments were not changed.
+
+*Key test F4-P2* (`src/evaluation/key_test.py`)
+- **Targets:** `make freeze-retrieval` writes `eval/retrieval_frozen.json`. `make key-test` judges the frozen configuration on all 56 queries against the v2 baseline and writes `eval/retrieval_verdict.json`.
+- **Output:** aggregates, counts and booleans, including holdout ES. It fails, never skips, when an input or a hash differs (exit 13); a failed verdict is exit 1.
+- **Frozen** on 2026-12-01:
+  - mode `vector`; top_n 5; branch top-k 20; RRF k 60; weights 1.0;
+  - 10 files under `src/retrieval/`; the record's sha256 starts `470a8f0f`.
+- **Not run on the holdout** (Gate 2): with `vector` against the vector baseline, "strictly better on one" cannot hold.
+
+**16.9 Owner's review (Gate 3)** [U], 2026-12-01. Done in a separate terminal on the frozen mode (`vector`), over the 56 queries and with the CLI (a conceptual question, an exact identifier and each filter). Verdict: "Yes, confirmed". No dev IDs were reported with problems. The review of `hybrid_rerank`'s 5 dev regressions was offered and not reported: TODO(user) for the next iteration.
+
+**16.10 Definition of Done** [D: rag_phase4.md, Verification]
+
+| # | Criterion | Evidence (2026-12-01) | Status |
+|---|---|---|---|
+| 1 | Vector search in `retriever.py` | The `vector` mode is `retrieve()`'s default and reproduces baseline v2 dev; `tests/test_retrieval.py` | ✔ |
+| 2 | Hybrid BM25 + vector with RRF | `hybrid` and `hybrid_rerank`; the BM25 rescue test; real identifier at #1 | ✔ implemented, tested; off by default (F4-R6) |
+| 3 | Local cross-encoder | `vector_rerank`, `hybrid_rerank`; reorder test; read-only weights; `make audit-reranker` | ✔ implemented, tested; off by default |
+| 4 | Filters (language, file) | Language, file and directory in both branches; CLI flags; exit 2 for unknown values | ✔ |
+| 5 | Tests | `make check` 1,668 passed (1,596 at the start of Steps 5–7); `make test-integration` 27; `make test-corpus` 18; `make test-index-corpus` 5; mutation check 6/6 | ✔ |
+| 6 | Key test | F4-P2 not judged (Gate 2: `vector` cannot be strictly better than itself); owner's review "Yes, confirmed" | ⏳ |
+
+**Phase 4 is not closed.** DoD 6 needs a candidate that passes F4-P2 on the holdout, plus the owner's review. The holdout is still unspent: it was not measured after the baseline.
+
+The next iteration is the owner's call:
+1. a dev-only diagnosis of the reranker's regressions and its paraphrase bias, with the owner's review;
+2. a designed change, approved by the owner;
+3. a new freeze;
+4. one run of `make key-test`.
+
+**16.11 Privacy controls** [M], 2026-12-01
+
+| Check | Result |
+|---|---|
+| `make check` under the guard | 0 violations |
+| Fresh interpreter under `NetworkGuard`: import, `configure_local_models`, `load_index()` without nodes (Phase 6 style), `retrieve()` twice in `hybrid_rerank` | 0 attempts; 1 build; scores in (0, 1) |
+| `strace -f -e trace=network` on that run and on the full CLI (`hybrid_rerank`, real models, synthetic index in a temporary store) | Only `127.0.0.1` (Ollama) and the `::1` probe |
+| Other socket activity in those traces | `AF_UNIX`: two failed connects to `/var/run/nscd/socket` (ENOENT; the local name service) and `socketpair` (in-process). No `AF_NETLINK` |
+| `bwrap --unshare-net`: fake embedder, real BM25 and reranker | Only the `::1` probe |
+| Hostile environment: proxies, `HF_ENDPOINT`, a `.env` in the working directory naming remote Ollama and Chroma hosts, sentinel `OPENAI_API_KEY` / `OPENAI_BASE_URL`, `IS_TESTING=1`, `ORT_DISABLE_TELEMETRY=0` (in the sandbox) | No effect: the LLM stays fail-closed, nothing resolves OpenAI, and the telemetry variable ends at `1` |
+| Temporary `HOME`, `XDG_CACHE_HOME`, `HF_HOME` | 0 writes, no telemetry files. `TMPDIR` holds only `uv`'s 0-byte lock |
+| `make audit-reranker` | Green |
+| The user cache | No `.onnxruntime` directory |
+| Logs (DEBUG) | No query or content sentinel |
+
+`uv.lock` is unchanged. Weights, index and golden files are out of git.
+
+**16.12 Deviations from rag_phase4.md (Steps 5–7)**
+
+| The document | Here | Why |
+|---|---|---|
+| `retrieve()` rebuilds BM25 and loads the cross-encoder on every call | Built once, cached (F4-R1) | Rebuilding costs about 2.1 s of load and 2 GB of peak RAM per call [M] |
+| `settings.py` with `OllamaEmbedding` and `Ollama` | The project's embedder and a fail-closed LLM (F4-R3) | `llama-index-llms-ollama` is not installed; F5 must set an explicit local LLM |
+| `CODE_MODEL = "qwen3-coder:30b"` | `qwen2.5-coder-7b-rag` (Phase 0) | Phase 0 decision |
+| `__main__` re-indexes and prints code | A CLI that never re-indexes; code only with `--show` | Cost and privacy |
+| "Observe the results" | Measured ablation, rule and owner review | Evidence |
+| `skipif(not _ollama_available())`, `except Exception`, two trivial files | `integration` marker, no skip; distractors and neutral names | A test that cannot fail proves nothing |
+| "Run it with `make test`" | `make test-integration` | `make test` excludes integration |
+| "Vector search fails on identifiers" | Measured: dev identifiers mostly at #1, and the synthetic `validate_token` at #1 in `vector` | The golden set decides |
+| Hybrid + reranker as the pipeline | `vector` by default; the other modes selectable | The owner's rule F4-R6 on dev (16.7) |
+
+**16.13 Limitations and risks**
+- **The reranker.**
+  - It breaks 2 (`vector_rerank`) or 5 (`hybrid_rerank`) dev queries, and in one case an identifier at #1.
+  - It rewards text that paraphrases the question (16.8).
+  - Turning it on through `RETRIEVAL_MODE` runs an unjudged configuration.
+- **Spanish.** ES dev hit@5 is 0.6429 with `vector` (0.7143 with the reranker). The model decision is Phase 7's (F4-P8 and Q3 still apply).
+- **Concurrency.** With a reranker, requests queue behind one inference (4 requests: p95 39 s). `vector` is unaffected.
+- **RAM.** A rerank mode uses 2.28 GB of a 2.5 GB budget.
+- **Cache.** It holds the last index strongly until the next call; identity reads every stored node at each build (linear in the index size).
+- **The holdout.** It is unspent, but `eval/retrieval_baseline_v2.json` (public repository) holds its per-query ranks: never display it in an agent session. Once a future candidate is judged, the holdout is consumed, and later retrieval changes need new queries.
+- **Small samples.** 34 dev queries; 4–8 per identifier detail.
+
+**16.14 Contract audit with Phases 5–8** (✔ confirmed, ✖ refuted, [H] not verifiable yet)
+
+| Phase | Finding |
+|---|---|
+| 5 | ✔ `retrieve(index, nodes, query, language=...)`, the metadata keys, `get_content()` and `round(n.score, 3) if n.score is not None else None` (`None` with the default mode) are tested literally |
+| 5 | ✔ `llama-index-llms-ollama` is **not** installed (the doc says Phase 4 installed it): Phase 5 must add it, with the owner's OK, and replace the fail-closed LLM with an explicit local one |
+| 5 | Retrieved code is untrusted data: the prompt must fence it (prompt injection) |
+| 6 | Load with `load_index(nodes=...)` so that drift (HEAD) is checked, and build the retriever in `lifespan` with `build_retriever` (fail fast). ✔ `retrieve()` also works with an index loaded without nodes, since it checks identity against the collection |
+| 6 | ✖ The doc's `/index` assigns `nodes` before `build_index` and does not handle `IndexLockedError` |
+| 6 | A bare `VectorStoreIndex` cannot ask `is_current()`: keep the `LoadResult` |
+| 6 | Synchronous endpoints in threads: `retrieve()` is thread-safe, and rerank modes queue |
+| 6 | `API_HOST = "0.0.0.0"` must be `127.0.0.1` |
+| 7 | Record the HEAD, the node digest and `RETRIEVAL_MODE` on every run |
+| 7 | [H] A local judge and RAGAS telemetry need checking |
+| 7 | The holdout must not be reused to tune |
+| 8 | No `.dockerignore` exists: it must exclude `data/`, the golden files and `.env` |
+| 8 | The weights contract (16.5): permissions and real files |
+| 8 | `OLLAMA_BASE_URL=http://ollama:11434` is refused unless `LOCAL_ALLOWED_HOSTS=ollama` (✔ supported) |
+| 8 | The compose file publishes ports on every interface |
 
 ## Appendix: Evidence and reproduction
 
