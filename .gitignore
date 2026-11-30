@@ -32,3 +32,9 @@ htmlcov/
 
 # --- Phase 3: the owner's golden retrieval queries stay local (Gate 1 Q-G) ---
 eval/retrieval_golden.json
+
+# --- Phase 4: every golden version stays local (synthetic examples are versioned), and so
+# --- do the reranker weights (provisioned by `make provision-reranker`) ---
+eval/retrieval_golden*.json
+!eval/retrieval_golden*.example.json
+data/models/
