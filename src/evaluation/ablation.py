@@ -64,9 +64,32 @@ ABLATION_VERSION: Final = 1
 DEFAULT_GOLDEN: Final = _PROJECT_ROOT / "eval" / "retrieval_golden_v2.json"
 DEFAULT_BASELINE: Final = _PROJECT_ROOT / "eval" / "retrieval_baseline_v2.json"
 DEFAULT_OUT: Final = _PROJECT_ROOT / "eval" / "retrieval_ablation_dev.json"
-ALL_MODES: Final = ("vector", "bm25", "hybrid", "vector_rerank", "hybrid_rerank")
-DECISION_MODES: Final = ("vector", "hybrid", "vector_rerank", "hybrid_rerank")
-COMPONENTS: Final = {"vector": 1, "bm25": 1, "hybrid": 2, "vector_rerank": 2, "hybrid_rerank": 3}
+ALL_MODES: Final = (
+    "vector",
+    "bm25",
+    "hybrid",
+    "vector_rerank",
+    "hybrid_rerank",
+    "vector_rerank_vote",
+    "hybrid_rerank_vote",
+)
+DECISION_MODES: Final = (
+    "vector",
+    "hybrid",
+    "vector_rerank",
+    "hybrid_rerank",
+    "vector_rerank_vote",
+    "hybrid_rerank_vote",
+)
+COMPONENTS: Final = {
+    "vector": 1,
+    "bm25": 1,
+    "hybrid": 2,
+    "vector_rerank": 2,
+    "hybrid_rerank": 3,
+    "vector_rerank_vote": 2,
+    "hybrid_rerank_vote": 3,
+}
 RULE: Final = (
     "dev only; discard any mode with a regression against vector; highest chunk MRR@5; ties: "
     "hit@5, then fewer components, then lower p95; vector winning means stop and ask"
@@ -247,14 +270,14 @@ def _fail(out: TextIO, code: int, name: str, error: Exception | str) -> int:
 
 def render(rows: Mapping[str, ModeRow], decision: Decision, control: Mapping[str, bool]) -> str:
     lines = [
-        "mode           hit@1  hit@3  hit@5  mrr@5  mrr@20 recall  es_hit@5 en_hit@5  "
+        "mode                hit@1  hit@3  hit@5  mrr@5  mrr@20 recall  es_hit@5 en_hit@5  "
         "regr  p50_s  p95_s"
     ]
     for mode, row in rows.items():
         c = row.chunk
         lang = row.chunk_by_lang
         lines.append(
-            f"{mode:<14} {c['chunk_hit@1']:<6} {c['chunk_hit@3']:<6} {c['chunk_hit@5']:<6} "
+            f"{mode:<19} {c['chunk_hit@1']:<6} {c['chunk_hit@3']:<6} {c['chunk_hit@5']:<6} "
             f"{c['chunk_mrr@5']:<6} {c['chunk_mrr@20']:<6} {c['candidate_recall']:<7} "
             f"{lang.get('es', {}).get('chunk_hit@5', '-'):<8} "
             f"{lang.get('en', {}).get('chunk_hit@5', '-'):<9} "

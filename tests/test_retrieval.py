@@ -551,6 +551,8 @@ def _node_of(nodes: Sequence[BaseNode], path: str, needle: str) -> str:
         (Mode.HYBRID, (1, 1, 0)),
         (Mode.VECTOR_RERANK, (1, 0, 1)),
         (Mode.HYBRID_RERANK, (1, 1, 1)),
+        (Mode.VECTOR_RERANK_VOTE, (1, 0, 1)),
+        (Mode.HYBRID_RERANK_VOTE, (1, 1, 1)),
     ],
 )
 def test_each_mode_calls_exactly_its_components(
@@ -728,3 +730,34 @@ def test_query_and_content_never_reach_the_logs(
     assert "retrieve.done" in caplog.text
     assert SENTINEL_QUERY not in caplog.text
     assert SENTINEL_CONTENT not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("vote", "first_stage"),
+    [(Mode.VECTOR_RERANK_VOTE, Mode.VECTOR), (Mode.HYBRID_RERANK_VOTE, Mode.HYBRID)],
+)
+def test_a_vote_mode_is_the_rrf_of_the_first_stage_and_the_reranker(
+    corpus: tuple[loading.LoadResult, list[BaseNode], Path], vote: Mode, first_stage: Mode
+) -> None:
+    from src.retrieval.fusion import rrf
+
+    result, nodes, _ = corpus
+    pipeline, *_ = _spied(result, nodes, vote)
+    question = "how is a session key checked before the request is served signature refused"
+
+    first = [i.node_id for i in pipeline.run(question, mode=first_stage, top_n=40).items]
+    plain = Mode.VECTOR_RERANK if vote is Mode.VECTOR_RERANK_VOTE else Mode.HYBRID_RERANK
+    by_reranker = pipeline.run(question, mode=plain, top_n=40).items
+    voted = pipeline.run(question, top_n=40).items
+    expected = rrf(
+        {"first_stage": first, "reranker": [i.node_id for i in by_reranker]},
+        k=60,
+        weights={"first_stage": 1.0, "reranker": 1.0},
+    )
+
+    assert [i.node_id for i in voted] == [f.node_id for f in expected]
+    assert [i.vote_score for i in voted] == [f.score for f in expected]
+    logits = {i.node_id: i.logit for i in by_reranker}
+    assert all(i.logit == logits[i.node_id] for i in voted)  # the score stays the reranker's
+    assert all(i.score is not None and 0.0 < i.score < 1.0 for i in voted)
+    assert [i.node_id for i in voted] != [i.node_id for i in by_reranker]  # it is not the rerank

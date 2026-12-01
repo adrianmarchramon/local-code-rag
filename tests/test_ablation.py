@@ -59,17 +59,26 @@ def _row(
     )
 
 
+def _votes() -> dict[str, ModeRow]:
+    """The vote modes, weak and with a regression, so they never decide these cases."""
+    return {
+        "vector_rerank_vote": _row("vector_rerank_vote", 0.1, 0.1, regressions=1),
+        "hybrid_rerank_vote": _row("hybrid_rerank_vote", 0.1, 0.1, regressions=1),
+    }
+
+
 def test_a_mode_with_any_regression_is_discarded_even_with_the_best_mrr() -> None:
     rows = {
         "vector": _row("vector", 0.60, 0.76),
         "hybrid": _row("hybrid", 0.70, 0.80, regressions=1),
         "vector_rerank": _row("vector_rerank", 0.65, 0.80),
         "hybrid_rerank": _row("hybrid_rerank", 0.64, 0.82),
+        **_votes(),
     }
 
     decision = decide(rows)
 
-    assert decision.excluded == {"hybrid": 1}
+    assert decision.excluded == {"hybrid": 1, "vector_rerank_vote": 1, "hybrid_rerank_vote": 1}
     assert decision.order == ("vector_rerank", "hybrid_rerank", "vector")
     assert decision.winner == "vector_rerank"
     assert not decision.stop
@@ -82,6 +91,7 @@ def test_ties_go_to_hit5_then_fewer_components_then_the_lower_p95() -> None:
             "hybrid": _row("hybrid", 0.6, 0.7),
             "vector_rerank": _row("vector_rerank", 0.6, 0.8),
             "hybrid_rerank": _row("hybrid_rerank", 0.6, 0.75),
+            **_votes(),
         }
     )
     by_components = decide(
@@ -90,6 +100,7 @@ def test_ties_go_to_hit5_then_fewer_components_then_the_lower_p95() -> None:
             "hybrid": _row("hybrid", 0.6, 0.8, p95_ms=9000),
             "vector_rerank": _row("vector_rerank", 0.5, 0.8, p95_ms=100),
             "hybrid_rerank": _row("hybrid_rerank", 0.6, 0.8, p95_ms=50),
+            **_votes(),
         }
     )
     by_p95 = decide(
@@ -98,6 +109,7 @@ def test_ties_go_to_hit5_then_fewer_components_then_the_lower_p95() -> None:
             "hybrid": _row("hybrid", 0.6, 0.8, p95_ms=900),
             "vector_rerank": _row("vector_rerank", 0.6, 0.8, p95_ms=800),
             "hybrid_rerank": _row("hybrid_rerank", 0.4, 0.8),
+            **_votes(),
         }
     )
 
@@ -113,6 +125,7 @@ def test_vector_winning_means_stop_and_ask() -> None:
             "hybrid": _row("hybrid", 0.7, 0.8, regressions=2),
             "vector_rerank": _row("vector_rerank", 0.5, 0.7),
             "hybrid_rerank": _row("hybrid_rerank", 0.9, 0.9, regressions=1),
+            **_votes(),
         }
     )
 

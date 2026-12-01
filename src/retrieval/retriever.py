@@ -39,7 +39,7 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 
 from llama_index.core import VectorStoreIndex
@@ -50,6 +50,7 @@ from src.indexing.build_index import embed_string_sha256
 from src.ingestion.digest import nodes_digest
 from src.retrieval.bm25 import BM25Index
 from src.retrieval.filters import Catalog, ResolvedFilter, RetrievalFilter, resolve
+from src.retrieval.fusion import rrf
 from src.retrieval.hybrid import DenseSearch, HybridSearcher, dense_search
 from src.retrieval.reranker import Candidate, Reranker, RerankResult, load_reranker
 
@@ -65,6 +66,10 @@ class Mode(enum.StrEnum):
     HYBRID = "hybrid"
     VECTOR_RERANK = "vector_rerank"
     HYBRID_RERANK = "hybrid_rerank"
+    # Candidate A of the dev diagnosis (16.15): the reranker as one vote, fused by RRF with
+    # the first-stage order (RRF_K, equal weights; no new parameter).
+    VECTOR_RERANK_VOTE = "vector_rerank_vote"
+    HYBRID_RERANK_VOTE = "hybrid_rerank_vote"
 
     @property
     def uses_vector(self) -> bool:
@@ -72,11 +77,21 @@ class Mode(enum.StrEnum):
 
     @property
     def uses_bm25(self) -> bool:
-        return self in (Mode.BM25, Mode.HYBRID, Mode.HYBRID_RERANK)
+        return self in (Mode.BM25, Mode.HYBRID, Mode.HYBRID_RERANK, Mode.HYBRID_RERANK_VOTE)
 
     @property
     def uses_reranker(self) -> bool:
-        return self in (Mode.VECTOR_RERANK, Mode.HYBRID_RERANK)
+        return self in (
+            Mode.VECTOR_RERANK,
+            Mode.HYBRID_RERANK,
+            Mode.VECTOR_RERANK_VOTE,
+            Mode.HYBRID_RERANK_VOTE,
+        )
+
+    @property
+    def votes(self) -> bool:
+        """The reranker's order is one vote, fused with the first-stage order by RRF."""
+        return self in (Mode.VECTOR_RERANK_VOTE, Mode.HYBRID_RERANK_VOTE)
 
     @property
     def components(self) -> int:
@@ -137,6 +152,7 @@ class RetrievedItem:
     fused_score: float | None
     cosine: float | None
     bm25_score: float | None
+    vote_score: float | None = None  # *_vote modes: the RRF of first stage and reranker
 
     @property
     def node_id(self) -> str:
@@ -345,14 +361,17 @@ class RetrievalPipeline:
             reranked = self._reranker.rerank(
                 query,
                 [_as_rerank_candidate(c.node) for c in candidates],
-                limit,
+                len(candidates) if chosen.votes else limit,
             )
             timings.append(("rerank", _ms(stage)))
             by_id = {c.node.node_id: c for c in candidates}
-            items = tuple(
-                _item(by_id[s.node_id], rank, s.score, s.logit, s.truncated)
-                for rank, s in enumerate(reranked.ranked, start=1)
-            )
+            if chosen.votes:
+                items = self._vote(candidates, reranked, limit)
+            else:
+                items = tuple(
+                    _item(by_id[s.node_id], rank, s.score, s.logit, s.truncated)
+                    for rank, s in enumerate(reranked.ranked, start=1)
+                )
         else:
             items = tuple(
                 _item(c, rank, None, None, False)
@@ -371,11 +390,36 @@ class RetrievalPipeline:
             query,
         )
 
+    def _vote(
+        self, candidates: Sequence[_Candidate], reranked: RerankResult, limit: int
+    ) -> tuple[RetrievedItem, ...]:
+        """RRF of the first-stage order and the reranker's order (equal weights, RRF_K).
+
+        The public ``score`` stays the reranker's ``sigmoid(logit)``; the order is the vote,
+        so the score is not monotonic in the rank.
+        """
+        fused = rrf(
+            {
+                "first_stage": [c.node.node_id for c in candidates],
+                "reranker": [s.node_id for s in reranked.ranked],
+            },
+            k=self._settings.rrf_k,
+            weights={"first_stage": 1.0, "reranker": 1.0},
+        )
+        by_id = {c.node.node_id: c for c in candidates}
+        scored = {s.node_id: s for s in reranked.ranked}
+        out = []
+        for rank, entry in enumerate(fused[:limit], start=1):
+            s = scored[entry.node_id]
+            item = _item(by_id[entry.node_id], rank, s.score, s.logit, s.truncated)
+            out.append(replace(item, vote_score=entry.score))
+        return tuple(out)
+
     def _candidates(
         self, query: str, mode: Mode, where: ResolvedFilter
     ) -> tuple[list[_Candidate], int, int]:
         k = self._settings.branch_top_k
-        if mode in (Mode.VECTOR, Mode.VECTOR_RERANK):
+        if mode in (Mode.VECTOR, Mode.VECTOR_RERANK, Mode.VECTOR_RERANK_VOTE):
             hits = self._dense(query, top_k=k, where=where)
             out = [
                 _Candidate(self._lexical.node(h.node_id), h.rank, None, None, h.cosine, None)

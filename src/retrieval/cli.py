@@ -38,7 +38,15 @@ _COMPONENT: Final = "retrieval"
 USAGE_ERROR: Final = 2
 # The same names as src.config.RETRIEVAL_MODES (a test keeps them equal); literal here so
 # that --help works even when the environment is misconfigured.
-MODES: Final = ("vector", "bm25", "hybrid", "vector_rerank", "hybrid_rerank")
+MODES: Final = (
+    "vector",
+    "bm25",
+    "hybrid",
+    "vector_rerank",
+    "hybrid_rerank",
+    "vector_rerank_vote",
+    "hybrid_rerank_vote",
+)
 
 
 def _parser() -> argparse.ArgumentParser:

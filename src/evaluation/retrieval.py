@@ -805,7 +805,15 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--mode",
-        choices=("vector", "bm25", "hybrid", "vector_rerank", "hybrid_rerank"),
+        choices=(
+            "vector",
+            "bm25",
+            "hybrid",
+            "vector_rerank",
+            "hybrid_rerank",
+            "vector_rerank_vote",
+            "hybrid_rerank_vote",
+        ),
         help="Phase 4: evaluate this mode of the complete retriever instead of Phase 3's "
         "vector search (baselines stay vector-only)",
     )

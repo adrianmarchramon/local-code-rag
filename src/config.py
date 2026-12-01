@@ -114,7 +114,15 @@ DEFAULT_RERANK_BATCH_SIZE: Final = RERANK_MAX_BATCH
 DEFAULT_RRF_K: Final = 60
 # Phase 4 (Steps 5-7): retrieval modes. The default is decided by the Step 6 ablation on the
 # dev split (owner's rule F4-R6); RETRIEVAL_MODE is the explicit, logged switch (F4-P10).
-RETRIEVAL_MODES: Final = ("vector", "bm25", "hybrid", "vector_rerank", "hybrid_rerank")
+RETRIEVAL_MODES: Final = (
+    "vector",
+    "bm25",
+    "hybrid",
+    "vector_rerank",
+    "hybrid_rerank",
+    "vector_rerank_vote",
+    "hybrid_rerank_vote",
+)
 # Gate 2 (2026-12-01): the dev ablation left only `vector` under rule F4-R6 (every other mode
 # regressed some query); the owner kept the rule. The other modes stay selectable.
 DEFAULT_RETRIEVAL_MODE: Final = "vector"
