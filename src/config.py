@@ -126,6 +126,18 @@ RETRIEVAL_MODES: Final = (
 # Gate 2 (2026-12-01): the dev ablation left only `vector` under rule F4-R6 (every other mode
 # regressed some query); the owner kept the rule. The other modes stay selectable.
 DEFAULT_RETRIEVAL_MODE: Final = "vector"
+# Phase 5 (Steps 1-5): local generation (owner's P1, G1, G2, D13; docs section 17).
+DEFAULT_GENERATION_CONTEXT_TOKENS: Final = 1_600  # the snippet block only (G2)
+GENERATION_CHARS_PER_TOKEN: Final = 3.0  # conservative estimate; 3.49-3.60 measured on code
+GENERATION_MARGIN_TOKENS: Final = 1_024  # system prompt, headers and template overhead
+DEFAULT_MAX_QUESTION_CHARS: Final = 2_000  # D13: longer questions are refused (exit 41)
+DEFAULT_GENERATION_SEED: Final = 42
+DEFAULT_NUM_PREDICT_EXPLAIN: Final = 384
+DEFAULT_NUM_PREDICT_CODE: Final = 768
+DEFAULT_FIRST_TOKEN_TIMEOUT_EXPLAIN: Final = 360.0  # seconds (G1)
+DEFAULT_FIRST_TOKEN_TIMEOUT_CODE: Final = 480.0
+DEFAULT_GENERATION_TIMEOUT_EXPLAIN: Final = 600.0  # seconds, the total deadline (P1)
+DEFAULT_GENERATION_TIMEOUT_CODE: Final = 900.0
 
 
 def _absolute_home(home: str | None) -> Path | None:
@@ -169,12 +181,22 @@ class Settings:
     rerank_model_dir: Path = DEFAULT_RERANK_MODEL_DIR
     # Phase 4 (Steps 5-7)
     retrieval_mode: str = DEFAULT_RETRIEVAL_MODE
+    # Phase 5 (Steps 1-5)
+    generation_context_tokens: int = DEFAULT_GENERATION_CONTEXT_TOKENS
+    max_question_chars: int = DEFAULT_MAX_QUESTION_CHARS
+    generation_seed: int = DEFAULT_GENERATION_SEED
+    num_predict_explain: int = DEFAULT_NUM_PREDICT_EXPLAIN
+    num_predict_code: int = DEFAULT_NUM_PREDICT_CODE
+    first_token_timeout_explain: float = DEFAULT_FIRST_TOKEN_TIMEOUT_EXPLAIN
+    first_token_timeout_code: float = DEFAULT_FIRST_TOKEN_TIMEOUT_CODE
+    generation_timeout_explain: float = DEFAULT_GENERATION_TIMEOUT_EXPLAIN
+    generation_timeout_code: float = DEFAULT_GENERATION_TIMEOUT_CODE
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
     """Build validated settings from an environment mapping (pure: no I/O)."""
     allowed_hosts = _parse_allowed_hosts(env.get("LOCAL_ALLOWED_HOSTS", ""))
-    return Settings(
+    settings = Settings(
         ollama_base_url=_parse_base_url(
             _read(env, "OLLAMA_BASE_URL", DEFAULT_OLLAMA_BASE_URL), allowed_hosts
         ),
@@ -197,7 +219,57 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         retrieval_mode=_parse_choice(
             env, "RETRIEVAL_MODE", DEFAULT_RETRIEVAL_MODE, RETRIEVAL_MODES
         ),
+        generation_context_tokens=_parse_positive_int(
+            env, "GENERATION_CONTEXT_TOKENS", DEFAULT_GENERATION_CONTEXT_TOKENS
+        ),
+        max_question_chars=_parse_positive_int(
+            env, "MAX_QUESTION_CHARS", DEFAULT_MAX_QUESTION_CHARS
+        ),
+        generation_seed=_parse_positive_int(env, "GENERATION_SEED", DEFAULT_GENERATION_SEED),
+        num_predict_explain=_parse_positive_int(
+            env, "NUM_PREDICT_EXPLAIN", DEFAULT_NUM_PREDICT_EXPLAIN
+        ),
+        num_predict_code=_parse_positive_int(env, "NUM_PREDICT_CODE", DEFAULT_NUM_PREDICT_CODE),
+        first_token_timeout_explain=_parse_positive_float(
+            env, "FIRST_TOKEN_TIMEOUT_EXPLAIN", DEFAULT_FIRST_TOKEN_TIMEOUT_EXPLAIN
+        ),
+        first_token_timeout_code=_parse_positive_float(
+            env, "FIRST_TOKEN_TIMEOUT_CODE", DEFAULT_FIRST_TOKEN_TIMEOUT_CODE
+        ),
+        generation_timeout_explain=_parse_positive_float(
+            env, "GENERATION_TIMEOUT_EXPLAIN", DEFAULT_GENERATION_TIMEOUT_EXPLAIN
+        ),
+        generation_timeout_code=_parse_positive_float(
+            env, "GENERATION_TIMEOUT_CODE", DEFAULT_GENERATION_TIMEOUT_CODE
+        ),
     )
+    _check_generation(settings)
+    return settings
+
+
+def _check_generation(settings: Settings) -> None:
+    """Phase 5: deadlines in order, and context + question + output + margin < the window."""
+    for mode, first, total in (
+        ("EXPLAIN", settings.first_token_timeout_explain, settings.generation_timeout_explain),
+        ("CODE", settings.first_token_timeout_code, settings.generation_timeout_code),
+    ):
+        if first > total:
+            raise ConfigurationError(
+                f"FIRST_TOKEN_TIMEOUT_{mode}={first:g} must not exceed GENERATION_TIMEOUT_{mode}"
+                f"={total:g} (seconds)."
+            )
+    question_tokens = math.ceil(settings.max_question_chars / GENERATION_CHARS_PER_TOKEN)
+    output = max(settings.num_predict_explain, settings.num_predict_code)
+    needed = (
+        settings.generation_context_tokens + question_tokens + output + GENERATION_MARGIN_TOKENS
+    )
+    if needed >= settings.llm_context_window:
+        raise ConfigurationError(
+            f"Generation needs {needed} tokens (context {settings.generation_context_tokens} + "
+            f"question {question_tokens} + output {output} + margin {GENERATION_MARGIN_TOKENS}), "
+            f"not less than LLM_CONTEXT_WINDOW={settings.llm_context_window}: lower "
+            "GENERATION_CONTEXT_TOKENS, MAX_QUESTION_CHARS or NUM_PREDICT_*."
+        )
 
 
 def _read(env: Mapping[str, str], name: str, default: object) -> str:
@@ -453,3 +525,13 @@ RRF_K: Final[int] = SETTINGS.rrf_k
 RERANK_MODEL_DIR: Final[Path] = SETTINGS.rerank_model_dir
 # Phase 4 (Steps 5-7)
 RETRIEVAL_MODE: Final[str] = SETTINGS.retrieval_mode
+# Phase 5 (Steps 1-5)
+GENERATION_CONTEXT_TOKENS: Final[int] = SETTINGS.generation_context_tokens
+MAX_QUESTION_CHARS: Final[int] = SETTINGS.max_question_chars
+GENERATION_SEED: Final[int] = SETTINGS.generation_seed
+NUM_PREDICT_EXPLAIN: Final[int] = SETTINGS.num_predict_explain
+NUM_PREDICT_CODE: Final[int] = SETTINGS.num_predict_code
+FIRST_TOKEN_TIMEOUT_EXPLAIN: Final[float] = SETTINGS.first_token_timeout_explain
+FIRST_TOKEN_TIMEOUT_CODE: Final[float] = SETTINGS.first_token_timeout_code
+GENERATION_TIMEOUT_EXPLAIN: Final[float] = SETTINGS.generation_timeout_explain
+GENERATION_TIMEOUT_CODE: Final[float] = SETTINGS.generation_timeout_code

@@ -9,8 +9,8 @@ llama-index-core). :func:`configure_local_models` (owner's F4-R3) closes those p
   at construction). It is a safety net: this project's code always passes the embedder
   explicitly and never reads ``Settings``.
 * ``Settings.llm`` is :class:`LocalLLMNotConfigured`, which fails closed with
-  :class:`~src.errors.ConfigurationError` on any use, until Phase 5 sets an explicit local
-  model.
+  :class:`~src.errors.ConfigurationError` on any use; since Phase 5 the project's LLM is
+  injected explicitly with ``src.generation.llm.get_llm()`` (owner's P9).
 
 Idempotent, no I/O, no new dependency; Phases 5-7 call it at start-up.
 """
@@ -35,8 +35,8 @@ logger = logging.getLogger(__name__)
 
 PLACEHOLDER_MODEL: Final = "local-llm-not-configured"
 NOT_CONFIGURED: Final = (
-    "No local LLM is configured yet: generation arrives in Phase 5, which must set an "
-    "explicit local model. Nothing was sent anywhere."
+    "LlamaIndex's Settings.llm is deliberately fail-closed: the project's local LLM is "
+    "injected explicitly with src.generation.llm.get_llm(). Nothing was sent anywhere."
 )
 
 

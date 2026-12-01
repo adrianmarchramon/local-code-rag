@@ -6,16 +6,23 @@ Checks and tests depend on :class:`OllamaClient` and the plain dataclasses below
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+import json
+import re
+import threading
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Final, Protocol
 
 import httpx
 
 import ollama
 from src.errors import (
+    ContextBudgetError,
     EmbeddingInputTooLongError,
+    GenerationTimeoutError,
+    InvalidResponseError,
     ModelNotFoundError,
     OllamaUnavailableError,
     VerificationError,
@@ -278,3 +285,339 @@ class OllamaHttpClient:
             raise OllamaUnavailableError(
                 f"Connection to Ollama at {self._base_url} failed ({type(exc).__name__})."
             ) from exc
+
+
+# --- Phase 5, Step 1: streaming generation -------------------------------------------------
+#
+# Separate from the OllamaClient protocol and its non-streaming generate() (owner's D1): the
+# answer is streamed (P3) as newline-delimited JSON from POST /api/generate with the exact
+# payload of StreamRequest.payload(). truncate:false and shift:false are not documented by
+# Ollama nor exposed by ollama-python 0.6.3, but server 0.34.0 honours them (measured on
+# 2026-12-01): an oversized prompt is refused with HTTP 400 exceed_context_size_error
+# instead of being cut silently, and the context never shifts during generation.
+#
+# Deadlines (owner's G1, P1, G7): a watchdog timer per deadline closes the connection from
+# outside when it fires, so they hold even if the server goes silent (checking the clock
+# between fragments would not be enough). As a backstop, httpx's per-read timeout is the
+# total deadline plus a few seconds. An expired deadline is GenerationTimeoutError (exit
+# 40), never OllamaUnavailableError. One generation runs at a time per process (D4); the
+# deadlines start once it is this request's turn. Messages carry states and numbers only.
+
+GENERATE_PATH: Final = "/api/generate"
+DONE_REASONS: Final = frozenset({"stop", "length"})
+EXCEED_CONTEXT_ERROR: Final = "exceed_context_size_error"
+_SAFE_LABEL: Final = re.compile(r"[a-z_]{1,64}")
+_MAX_ERROR_BODY: Final = 64 * 1024
+_GENERATION_LOCK: Final = threading.Lock()
+
+
+@dataclass(frozen=True, slots=True)
+class StreamRequest:
+    """What one generation sends; :meth:`payload` is the exact JSON body, nothing more."""
+
+    model: str
+    system: str = field(repr=False)
+    prompt: str = field(repr=False)
+    num_ctx: int
+    seed: int
+    num_predict: int
+
+    def payload(self) -> dict[str, Any]:
+        return {
+            "model": self.model,
+            "system": self.system,
+            "prompt": self.prompt,
+            "stream": True,
+            "options": {
+                "num_ctx": self.num_ctx,
+                "temperature": 0,
+                "seed": self.seed,
+                "num_predict": self.num_predict,
+            },
+            "truncate": False,
+            "shift": False,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class StreamResult:
+    """The streamed text and the final object's counters (durations in ns)."""
+
+    text: str = field(repr=False)
+    done_reason: str
+    prompt_eval_count: int | None
+    prompt_eval_cached_count: int | None
+    eval_count: int | None
+    total_duration_ns: int | None
+    load_duration_ns: int | None
+    prompt_eval_duration_ns: int | None
+    eval_duration_ns: int | None
+    first_token_ms: float | None
+
+
+class Timer(Protocol):
+    """The part of ``threading.Timer`` the watchdog uses (injectable in tests)."""
+
+    def start(self) -> None: ...
+
+    def cancel(self) -> None: ...
+
+
+TimerFactory = Callable[[float, Callable[[], None]], Timer]
+
+
+def _thread_timer(seconds: float, action: Callable[[], None]) -> Timer:
+    timer = threading.Timer(seconds, action)
+    timer.daemon = True
+    return timer
+
+
+class StreamingGenerator(Protocol):
+    """Streams one generation within its deadlines."""
+
+    def generate_stream(
+        self,
+        request: StreamRequest,
+        *,
+        first_token_timeout: float,
+        total_timeout: float,
+        on_token: Callable[[str], None] | None = None,
+    ) -> StreamResult: ...
+
+
+class _Watch:
+    """Records which deadline fired first and closes whatever is attached when it does."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.expired: str | None = None
+        self._closers: list[Callable[[], None]] = []
+
+    def attach(self, closer: Callable[[], None]) -> None:
+        with self._lock:
+            self._closers.append(closer)
+            fired = self.expired is not None
+        if fired:
+            closer()
+
+    def fire(self, which: str) -> None:
+        with self._lock:
+            if self.expired is not None:
+                return
+            self.expired = which
+            closers = list(self._closers)
+        for closer in reversed(closers):  # the response first, then the client
+            try:
+                closer()
+            except (httpx.HTTPError, OSError, RuntimeError):  # closing a dying connection
+                continue
+
+
+def _int(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _label(value: object) -> str:
+    """A server-provided label, kept only if it is a plain identifier (never free text)."""
+    return value if isinstance(value, str) and _SAFE_LABEL.fullmatch(value) else "unrecognized"
+
+
+def _parse_error(raw: object) -> tuple[str, int | None, int | None]:
+    """(type, n_prompt_tokens, n_ctx) from Ollama's error field; free text is discarded."""
+    inner: object = raw
+    if isinstance(raw, str):
+        try:
+            inner = json.loads(raw)
+        except ValueError:
+            return "unrecognized", None, None
+    if isinstance(inner, dict) and isinstance(inner.get("error"), dict):
+        inner = inner["error"]
+    if not isinstance(inner, dict):
+        return "unrecognized", None, None
+    return _label(inner.get("type")), _int(inner.get("n_prompt_tokens")), _int(inner.get("n_ctx"))
+
+
+def _error_for(raw: object, where: str) -> ContextBudgetError | InvalidResponseError:
+    kind, prompt_tokens, n_ctx = _parse_error(raw)
+    if kind == EXCEED_CONTEXT_ERROR:
+        return ContextBudgetError(
+            f"The server refused the prompt ({where}): {prompt_tokens} tokens for a context of "
+            f"{n_ctx} (truncation is off). Shorten the question or GENERATION_CONTEXT_TOKENS."
+        )
+    return InvalidResponseError(f"Ollama reported an error ({where}, type {kind}).")
+
+
+class OllamaStreamClient:
+    """:class:`StreamingGenerator` over a hardened httpx client (see the section comment)."""
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        connect_timeout: float = 10.0,
+        backstop_s: float = 5.0,
+        transport: httpx.BaseTransport | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        timer_factory: TimerFactory = _thread_timer,
+    ) -> None:
+        self._base_url = base_url
+        self._connect_timeout = connect_timeout
+        self._backstop_s = backstop_s
+        self._transport = transport
+        self._clock = clock
+        self._timer_factory = timer_factory
+
+    def generate_stream(
+        self,
+        request: StreamRequest,
+        *,
+        first_token_timeout: float,
+        total_timeout: float,
+        on_token: Callable[[str], None] | None = None,
+    ) -> StreamResult:
+        if not request.system.strip():
+            raise ValueError("the system prompt must not be empty (the model's default applies)")
+        if not 0 < first_token_timeout <= total_timeout:
+            raise ValueError("deadlines must satisfy 0 < first_token_timeout <= total_timeout")
+        with _GENERATION_LOCK:
+            return self._run(request, first_token_timeout, total_timeout, on_token)
+
+    def _client(self, total_timeout: float) -> httpx.Client:
+        options: dict[str, Any] = {
+            "base_url": self._base_url,
+            "timeout": httpx.Timeout(
+                total_timeout + self._backstop_s, connect=self._connect_timeout
+            ),
+            "follow_redirects": False,
+            "trust_env": False,
+        }
+        if self._transport is not None:
+            options["transport"] = self._transport
+        return httpx.Client(**options)
+
+    def _run(
+        self,
+        request: StreamRequest,
+        first_token_timeout: float,
+        total_timeout: float,
+        on_token: Callable[[str], None] | None,
+    ) -> StreamResult:
+        started = self._clock()
+        watch = _Watch()
+        first_timer = self._timer_factory(first_token_timeout, lambda: watch.fire("first token"))
+        total_timer = self._timer_factory(total_timeout, lambda: watch.fire("total"))
+        deadlines = {"first token": first_token_timeout, "total": total_timeout}
+        client = self._client(total_timeout)
+        watch.attach(client.close)
+        first_timer.start()
+        total_timer.start()
+        try:
+            with client.stream("POST", GENERATE_PATH, json=request.payload()) as response:
+                watch.attach(response.close)
+                if response.status_code != httpx.codes.OK:
+                    raise self._status_error(response, request.model)
+                return self._consume(response, watch, first_timer, started, on_token, deadlines)
+        except (httpx.TransportError, httpx.StreamError) as error:
+            if watch.expired is not None:
+                raise self._timeout(watch.expired, deadlines) from None
+            if isinstance(error, httpx.TimeoutException):
+                raise GenerationTimeoutError(
+                    f"Ollama sent nothing for {total_timeout + self._backstop_s:g} s."
+                ) from None
+            raise OllamaUnavailableError(
+                f"The connection to Ollama at {self._base_url} failed or was lost during "
+                f"generation ({type(error).__name__})."
+            ) from None
+        finally:
+            first_timer.cancel()
+            total_timer.cancel()
+            client.close()
+
+    def _consume(
+        self,
+        response: httpx.Response,
+        watch: _Watch,
+        first_timer: Timer,
+        started: float,
+        on_token: Callable[[str], None] | None,
+        deadlines: Mapping[str, float],
+    ) -> StreamResult:
+        pieces: list[str] = []
+        first_token_ms: float | None = None
+        final: dict[str, Any] | None = None
+        for line in response.iter_lines():
+            if watch.expired is not None:
+                break
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except ValueError:
+                raise InvalidResponseError("Ollama sent a malformed line in the stream.") from None
+            if not isinstance(item, dict):
+                raise InvalidResponseError("Ollama sent a line that is not a JSON object.")
+            if "error" in item:
+                raise _error_for(item["error"], "in the stream")
+            piece = item.get("response")
+            if isinstance(piece, str) and piece:
+                if first_token_ms is None:
+                    first_token_ms = round((self._clock() - started) * 1000, 1)
+                    first_timer.cancel()
+                pieces.append(piece)
+                if on_token is not None:
+                    on_token(piece)
+            if item.get("done") is True:
+                final = item
+                break
+        if watch.expired is not None:
+            raise self._timeout(watch.expired, deadlines)
+        if final is None:
+            raise InvalidResponseError("The stream ended without its final object.")
+        reason = final.get("done_reason")
+        if reason not in DONE_REASONS:
+            raise InvalidResponseError(f"Ollama ended with done_reason {_label(reason)}.")
+        text = "".join(pieces)
+        if not text.strip():
+            raise InvalidResponseError("The model returned a blank answer.")
+        return StreamResult(
+            text=text,
+            done_reason=str(reason),
+            prompt_eval_count=_int(final.get("prompt_eval_count")),
+            prompt_eval_cached_count=_int(final.get("prompt_eval_cached_count")),
+            eval_count=_int(final.get("eval_count")),
+            total_duration_ns=_int(final.get("total_duration")),
+            load_duration_ns=_int(final.get("load_duration")),
+            prompt_eval_duration_ns=_int(final.get("prompt_eval_duration")),
+            eval_duration_ns=_int(final.get("eval_duration")),
+            first_token_ms=first_token_ms,
+        )
+
+    @staticmethod
+    def _timeout(which: str, deadlines: Mapping[str, float]) -> GenerationTimeoutError:
+        return GenerationTimeoutError(
+            f"The {which} deadline of {deadlines[which]:g} s expired; the partial answer, if any, "
+            "is incomplete and was not returned."
+        )
+
+    @staticmethod
+    def _status_error(
+        response: httpx.Response, model: str
+    ) -> ModelNotFoundError | ContextBudgetError | InvalidResponseError:
+        if response.status_code == httpx.codes.NOT_FOUND:
+            return ModelNotFoundError(model, "make models")
+        body = b""
+        for chunk in response.iter_bytes():
+            body += chunk
+            if len(body) > _MAX_ERROR_BODY:
+                break
+        try:
+            parsed = json.loads(body[:_MAX_ERROR_BODY])
+        except ValueError:
+            parsed = None
+        raw = parsed.get("error") if isinstance(parsed, dict) else None
+        error = _error_for(raw, f"HTTP {response.status_code}")
+        if isinstance(error, ContextBudgetError):
+            return error
+        return InvalidResponseError(
+            f"Ollama returned HTTP {response.status_code} ({_parse_error(raw)[0]})."
+        )

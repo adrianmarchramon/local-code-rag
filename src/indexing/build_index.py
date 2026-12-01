@@ -67,8 +67,10 @@ from llama_index.core.schema import BaseNode, MetadataMode
 
 from src.errors import (
     ConfigurationError,
+    ContextBudgetError,
     EmbeddingInputTooLongError,
     ExternalNetworkAccessError,
+    GenerationTimeoutError,
     IncompatibleIndexError,
     IndexBuildError,
     IndexingError,
@@ -76,6 +78,7 @@ from src.errors import (
     IndexNotFoundError,
     IngestionError,
     InvalidQueryError,
+    InvalidResponseError,
     LocalStackError,
     ModelNotFoundError,
     NoDocumentsError,
@@ -597,6 +600,9 @@ class ExitCode(IntEnum):
     RERANKER_UNAVAILABLE = 36  # Phase 4
     TELEMETRY_CONTROL = 37  # Phase 4
     RERANKER_INFERENCE = 38  # Phase 4
+    GENERATION_TIMEOUT = 40  # Phase 5
+    CONTEXT_BUDGET = 41  # Phase 5
+    INVALID_RESPONSE = 42  # Phase 5
 
 
 _EXIT_CODE_BY_ERROR: Final[tuple[tuple[type[LocalStackError], ExitCode], ...]] = (
@@ -616,6 +622,9 @@ _EXIT_CODE_BY_ERROR: Final[tuple[tuple[type[LocalStackError], ExitCode], ...]] =
     (RerankerUnavailableError, ExitCode.RERANKER_UNAVAILABLE),
     (TelemetryControlError, ExitCode.TELEMETRY_CONTROL),
     (RerankerInferenceError, ExitCode.RERANKER_INFERENCE),
+    (GenerationTimeoutError, ExitCode.GENERATION_TIMEOUT),
+    (ContextBudgetError, ExitCode.CONTEXT_BUDGET),
+    (InvalidResponseError, ExitCode.INVALID_RESPONSE),
     (VectorStoreError, ExitCode.VECTOR_STORE),
 )
 

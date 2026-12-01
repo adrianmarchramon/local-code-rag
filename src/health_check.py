@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Final, Protocol, TextIO
 
 from src.errors import (
     ConfigurationError,
+    ContextBudgetError,
     ExternalNetworkAccessError,
     LocalStackError,
     ModelNotFoundError,
@@ -48,7 +49,13 @@ from src.errors import (
 from src.logging_config import configure_logging
 from src.model_names import is_cloud_model, normalize_model_name
 from src.network_guard import NetworkGuard, NetworkViolation
-from src.ollama_client import OllamaClient, OllamaHttpClient
+from src.ollama_client import (
+    OllamaClient,
+    OllamaHttpClient,
+    OllamaStreamClient,
+    StreamingGenerator,
+    StreamRequest,
+)
 
 if TYPE_CHECKING:
     from src.config import Settings
@@ -120,6 +127,8 @@ class CheckContext:
     code_model: str
     embedding_model: str
     fix_commands: Mapping[str, str] = field(default_factory=dict)
+    # Phase 5: the streaming generation client (None: the truncation guard is not run)
+    stream_client: StreamingGenerator | None = None
 
 
 class Check(Protocol):
@@ -296,9 +305,55 @@ class EmbeddingCheck:
         )
 
 
+class TruncationGuardCheck:
+    """Phase 5: the server refuses a prompt larger than ``num_ctx`` instead of cutting it.
+
+    Generation sends ``truncate:false`` (not documented by Ollama; honoured by 0.34.0). A
+    synthetic prompt of about 600 tokens is sent with ``num_ctx`` 256: the expected answer
+    is HTTP 400 (``ContextBudgetError``). A server that truncates instead evaluates at most
+    256 tokens and one output token, within deadlines of 120/150 s, so the check stays
+    cheap either way. Without a streaming client in the context it is not run (WARN).
+    """
+
+    name = "truncate_guard"
+    num_ctx: Final = 256
+    prompt: Final = "".join(f"def step_{i}(value):\n    return value + {i}\n\n" for i in range(40))
+
+    def run(self, context: CheckContext) -> CheckResult:
+        if context.stream_client is None:
+            return CheckResult(self.name, Status.WARN, "not run: no streaming client here")
+        request = StreamRequest(
+            model=context.code_model,
+            system="Reply with one word.",
+            prompt=self.prompt,
+            num_ctx=self.num_ctx,
+            seed=42,
+            num_predict=1,
+        )
+        try:
+            context.stream_client.generate_stream(
+                request, first_token_timeout=120.0, total_timeout=150.0
+            )
+        except ContextBudgetError:
+            return CheckResult(
+                self.name,
+                Status.PASS,
+                f"an oversized prompt is refused at num_ctx {self.num_ctx} (no silent truncation)",
+            )
+        raise VerificationError(
+            f"Ollama answered a prompt larger than num_ctx {self.num_ctx}: it truncated it "
+            "silently. Generation relies on truncate:false; check the Ollama server version."
+        )
+
+
 def default_checks() -> tuple[Check, ...]:
-    """The checks run by ``verify-local``, in order."""
+    """The Phase 0 checks, in order."""
     return (ServiceReachableCheck(), ModelsPresentCheck(), GenerationCheck(), EmbeddingCheck())
+
+
+def verify_local_checks() -> tuple[Check, ...]:
+    """The checks run by ``verify-local``: Phase 0's, then the Phase 5 truncation guard."""
+    return (*default_checks(), TruncationGuardCheck())
 
 
 def _log_check(name: str, status: str, started: float, metrics: Mapping[str, Metric]) -> None:
@@ -374,10 +429,15 @@ def _default_client(settings: Settings) -> OllamaClient:
     return OllamaHttpClient(settings.ollama_base_url, settings.request_timeout)
 
 
+def _default_stream_client(settings: Settings) -> StreamingGenerator:
+    return OllamaStreamClient(settings.ollama_base_url)
+
+
 def main(
     *,
     stdout: TextIO | None = None,
     client_factory: Callable[[Settings], OllamaClient] | None = None,
+    stream_client_factory: Callable[[Settings], StreamingGenerator] | None = None,
 ) -> int:
     """CLI entry point; returns the process exit code."""
     configure_logging()
@@ -397,6 +457,12 @@ def main(
         return int(code)
 
     settings: Settings = config.SETTINGS
+    # An injected fake client never gets a real streaming client behind its back.
+    stream_client: StreamingGenerator | None = None
+    if stream_client_factory is not None:
+        stream_client = stream_client_factory(settings)
+    elif client_factory is None:
+        stream_client = _default_stream_client(settings)
     context = CheckContext(
         client=(client_factory or _default_client)(settings),
         base_url=settings.ollama_base_url,
@@ -407,8 +473,9 @@ def main(
             config.CODE_BASE_MODEL: "make pull-models",
             config.DEFAULT_EMBEDDING_MODEL: "make pull-models",
         },
+        stream_client=stream_client,
     )
-    report = run_checks(default_checks(), context, allowed_hosts=settings.local_allowed_hosts)
+    report = run_checks(verify_local_checks(), context, allowed_hosts=settings.local_allowed_hosts)
     out.write(render_report(report, context))
     logger.info(
         "health_check.finished",

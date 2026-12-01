@@ -51,6 +51,11 @@ REDACTED_KEYS: Final = frozenset(
         "password",
         "secret",
         "token",
+        # Phase 5 (owner's D6): the question, the answer and its sources never reach a log.
+        "query",
+        "question",
+        "answer",
+        "sources",
     }
 )
 

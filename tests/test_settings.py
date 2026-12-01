@@ -42,13 +42,13 @@ def test_the_llm_fails_closed_on_every_entry_point() -> None:
     configure_local_models()
     llm = Settings.llm
 
-    with pytest.raises(ConfigurationError, match="Phase 5"):
+    with pytest.raises(ConfigurationError, match="get_llm"):
         llm.complete("anything")
-    with pytest.raises(ConfigurationError, match="Phase 5"):
+    with pytest.raises(ConfigurationError, match="get_llm"):
         llm.stream_complete("anything")
-    with pytest.raises(ConfigurationError, match="Phase 5"):
+    with pytest.raises(ConfigurationError, match="get_llm"):
         llm.chat([ChatMessage(role="user", content="anything")])
-    with pytest.raises(ConfigurationError, match="Phase 5"):
+    with pytest.raises(ConfigurationError, match="get_llm"):
         asyncio.run(llm.acomplete("anything"))
 
 

@@ -225,3 +225,30 @@ class CandidateMismatchError(StaleIndexError):
     lexical index built from other nodes than the loaded index. Exit 35, like any stale
     index: rebuild with ``make index`` and load the nodes from the same ingestion run.
     """
+
+
+# --- Phase 5, Steps 1-5: local generation ---------------------------------------------------
+
+
+class GenerationError(LocalStackError):
+    """Base class for generation errors (Phase 5). Messages carry states and numbers only:
+    never the question, the prompt, the answer or text copied from the server."""
+
+
+class GenerationTimeoutError(GenerationError):
+    """The model did not start (first-token deadline) or finish (total deadline) in time.
+
+    Exit 40. A partial answer is never returned as complete; streaming consumers saw it
+    marked as incomplete. Raise the deadline (FIRST_TOKEN_TIMEOUT_*, GENERATION_TIMEOUT_*),
+    shorten the context or retry when the host is less busy.
+    """
+
+
+class ContextBudgetError(GenerationError):
+    """The prompt does not fit: the question is over MAX_QUESTION_CHARS, no snippet fits the
+    budget, or the server refused it with ``truncate:false`` (exit 41). Nothing is truncated."""
+
+
+class InvalidResponseError(GenerationError):
+    """The model's stream was unusable: an error line, no final object, a malformed line, an
+    unknown ``done_reason`` or a blank answer (exit 42)."""
