@@ -1728,6 +1728,8 @@ Built 2026-11-30 to 2026-12-01 on `341e833` (Steps 1–4, pushed). Steps 5–7 c
 | `hybrid` | Dense + BM25, RRF | `None` |
 | `vector_rerank` | Dense, reranked | `sigmoid(logit)`, native float, ordered by logit |
 | `hybrid_rerank` | Dense + BM25, the whole union reranked | `sigmoid(logit)` |
+| `vector_rerank_vote` | Dense, reranked; the final order is the RRF of the dense order and the reranker's order (16.15) | `sigmoid(logit)`, not monotonic in the rank; `vote_score` in the report |
+| `hybrid_rerank_vote` | Dense + BM25; the RRF of the fused order and the reranker's order (16.15) | Same |
 
 Every mode returns `RERANK_TOP_N` (5) items. `RETRIEVAL_MODE` selects the default; the factory logs `mode` and `mode_source` (`retriever.built`). Logs carry the mode, the active filter names, counts and times, never the query or the content.
 
@@ -1918,6 +1920,55 @@ The next iteration is the owner's call:
 | 8 | The weights contract (16.5): permissions and real files |
 | 8 | `OLLAMA_BASE_URL=http://ollama:11434` is refused unless `LOCAL_ALLOWED_HOSTS=ollama` (✔ supported) |
 | 8 | The compose file publishes ports on every interface |
+
+**16.15 Dev diagnosis of the reranker's regressions** [M], 2026-12-01. Asked for by the owner after the Steps 5–7 closure. Dev only: the holdout is dropped before anything is computed. One `hybrid_rerank` run per dev query; the `vector` and `vector_rerank` orders are derived from the same logits. Output was limited to IDs, ranks, logits, paths, lines and counts; the throwaway script was deleted.
+
+| ID | Rank: `vector` → `vector_rerank` → `hybrid_rerank` | What happens |
+|---|---|---|
+| `q02_es` | 1 → 11 → 14 | **Flat logits:** the 23 candidates fall between −8.46 and −10.20, 13 of them between −10.19 and −10.20. The order comes from hundredths |
+| `q05_es` | 1 → 4 → 8 | Low logits (all ≤ −4); 4 of the 7 chunks above the answer come from BM25 only |
+| `v2_006` | 1 → 5 → 6 | Low logits (≤ −5); the same design documents as in `v2_005` rank above it |
+| `v2_020` (identifier, partial) | 1 → 1 → 2 | A BM25-only chunk **adjacent in the same file** outranks the answer |
+| `v2_005` (EN) | 1 → 6 → 6 | **Prose over code:** a design document and a compose file outrank the Dockerfile; they share more query words (10 against 8) |
+
+*Patterns*
+- **Spanish.** 4 of the 5 regressions are ES. The median logit of the best relevant chunk is −4.62 for ES and +3.50 for EN; the model card covers English and Chinese.
+- **BM25 distractors.** 9 of the 31 chunks that outrank an answer come from BM25 only. This is the difference between `vector_rerank` (2 regressions) and `hybrid_rerank` (5).
+- **Lexical bias, moderate.** The reranker's top 1 shares more query words than the vector top 1 in 8 of 34 queries, fewer in 2.
+- **Ruled out:** truncation (no relevant chunk is truncated) and heading-only chunks (0 of 31).
+- **Gains**, also in ES: `q01_en` 12→1, `v2_014` 10→1, `v2_002` and `v2_016` (missing from the vector top 20) →1 and →4, `q03_es` 8→2, `v2_004` and `v2_010` 3→1. The reranker helps when its logits are high and hurts when they are flat.
+
+*The owner's label review* [U], 2026-12-01, in the owner's editor: does any chunk now in the top 5 also answer?
+
+| ID | Answer | Reading |
+|---|---|---|
+| `q02_es` | #4 (`docs/decisions/0002-cost-asymmetry.md:6-21`) does | An answer is still in the top 5 |
+| `q05_es` | None | Real regression |
+| `v2_005` | #1 (`docs/decisions/0022-container-image-contract.md:19-46`) does | The reranker's #1 answers |
+| `v2_006` | #2 (the same chunk) does | An answer is still in the top 5 |
+| `v2_020` | No | Real regression: the identifier loses #1 |
+
+- So 3 of the 5 `hybrid_rerank` regressions are **incomplete labels** and 2 are real.
+- Both `vector_rerank` regressions (`q02_es`, `v2_005`) are label artifacts: under `vector_rerank` those chunks rank #4 and #1, from the same logits.
+- By the owner's choice the finding is recorded here only: `eval/retrieval_golden_v2.json`, its sha256 and `eval/retrieval_baseline_v2.json` are unchanged, so the official regression counts (16.7) stand.
+
+*Next.* One candidate was declared before measuring: **A, the reranker as a vote**, as the modes `vector_rerank_vote` and `hybrid_rerank_vote`. RRF fuses the first-stage order (vector or fused) and the reranker's order over the whole union, with the existing `RRF_K` and equal weights, so there is no new parameter. The public `score` stays the reranker's `sigmoid(logit)`, so in these modes it is not monotonic in the rank; the vote is reported as `vote_score`. They are measured on dev under F4-R6. Nothing is judged on the holdout until the owner approves a new freeze.
+
+*Result of candidate A* [M], 2026-12-01 (`make ablation ABLATION_FLAGS="--out eval/retrieval_ablation_dev_vote.json"`; dev only). The five earlier modes are identical to the Gate 2 record.
+
+| Mode | hit@1 | hit@3 | hit@5 | MRR@5 | ES hit@5 | EN hit@5 | Regressions | p95 |
+|---|---|---|---|---|---|---|---|---|
+| `vector` | 0.5294 | 0.7059 | 0.7647 | 0.6127 | 0.6429 | 0.85 | 0 | 0.10 s |
+| `vector_rerank_vote` | 0.5 | 0.6765 | 0.8529 | 0.6098 | 0.7857 | 0.90 | 0 | 7.62 s |
+| `hybrid_rerank_vote` | 0.4118 | 0.6765 | 0.8824 | 0.5828 | 0.8571 | 0.90 | 2 (`q02_es`, `q08_id`) | not reliable |
+
+The latency of `hybrid_rerank_vote` is not reliable: the host suspended in the middle of that mode (00:27:52–08:31:35 UTC), and it ran under a load average of about 11 after resuming. Ranks and metrics are deterministic and unaffected.
+
+- **What the vote fixed.** All the reranker's regressions, the real ones (`q05_es`, `v2_020`) included. hit@5 rose from 26 to 29 queries, and ES hit@5 from 0.64 to 0.79.
+- **What it cost.** One query lost #1 (hit@1 0.53 → 0.50), and hit@3 and MRR@5 dropped slightly.
+- **The rule (F4-R6).** `vector` and `vector_rerank_vote` remain, and `vector` wins on MRR@5 (0.6127 against 0.6098), so the rule stops again.
+- **Decision** [U], 2026-12-01: the owner kept the rule. `vector` stays the default; the vote modes stay implemented, tested and selectable. Phase 4 stays open (DoD 6 ⏳, the holdout unspent), and the project moves on to Phase 5 with `vector`. Improving the reranker (for example `bge-reranker-v2-m3` under F4-P8, with a new ES holdout) is a future iteration.
+- **The frozen record.** `eval/retrieval_frozen.json` predates the vote modes (`src/retrieval/` changed), so `make key-test` refuses until a new freeze, as intended.
 
 ## Appendix: Evidence and reproduction
 
