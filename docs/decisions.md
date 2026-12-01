@@ -1671,11 +1671,11 @@ For all 56 queries: file hit@1 0.7679, hit@5 0.8571, MRR@20 0.8083; candidate re
 | 3 | Local cross-encoder | ✔ as a component (15.5) |
 | 4 | Metadata filters | ✔ as a component (15.6); CLI flags since Step 6 (16.6) |
 | 5 | Tests | ✔ 2026-12-01 (16.8) |
-| 6 | Key test | ⏳ not judged: the Gate 2 rule kept `vector` (16.7, 16.10) |
+| 6 | Key test | ✔ by the owner's closure amendment, 2026-12-01 (16.16); F4-P2 was never judged on the holdout |
 
 ## 16. Phase 4 — Retrieval (Steps 5–7 and closure)
 
-Built 2026-11-30 to 2026-12-01 on `341e833` (Steps 1–4, pushed). Steps 5–7 compose, test and judge the Step 1–4 components. **Outcome:** the composition is built and verified, and every component is implemented, tested and selectable. Under the owner's rule the dev ablation keeps `vector` as the default, so the F4-P2 key test was not run on the holdout, and **Phase 4 stays open** (16.10).
+Built 2026-11-30 to 2026-12-01 on `341e833` (Steps 1–4, pushed). Steps 5–7 compose, test and judge the Step 1–4 components. **Outcome:** the composition is built and verified, and every component is implemented, tested and selectable. Under the owner's rule the dev ablation keeps `vector` as the default, so the F4-P2 key test was not run on the holdout, and Phase 4 stayed open (16.10). **Update, 2026-12-01: Phase 4 is closed by the owner's amendment of the closing criterion (16.16).**
 
 **16.1 Decisions** (all [U])
 
@@ -1693,6 +1693,7 @@ Built 2026-11-30 to 2026-12-01 on `341e833` (Steps 1–4, pushed). Steps 5–7 c
 | Gate 2 | Rule as is: default `vector`, frozen. The key test is **not** run (it cannot pass by definition). The holdout stays unspent and DoD 6 stays ⏳. No RRF weight tuning | 2026-12-01 |
 | Integration | The real-model test asserts only what the frozen configuration guarantees. `hybrid_rerank`'s position on the conceptual question is recorded as a finding (16.8), not asserted. The assertion was dropped after the first run, with the owner's OK | 2026-12-01 |
 | Gate 3 | Owner's review of the frozen mode: "Yes, confirmed" (16.9) | 2026-12-01 |
+| Closure amendment | DoD 6 is met by the owner's Gate 3 review of the frozen configuration (`vector`) and its measured metrics. F4-P2 is recorded as "no component improved without regressions on dev, so they stay off by default" (its own last clause). The key test is never run on the holdout for this configuration (16.16) | 2026-12-01 |
 
 **16.2 Composition and lifecycle (Step 5)**
 
@@ -1848,11 +1849,11 @@ Every mode returns `RERANK_TOP_N` (5) items. `RETRIEVAL_MODE` selects the defaul
 | 3 | Local cross-encoder | `vector_rerank`, `hybrid_rerank`; reorder test; read-only weights; `make audit-reranker` | ✔ implemented, tested; off by default |
 | 4 | Filters (language, file) | Language, file and directory in both branches; CLI flags; exit 2 for unknown values | ✔ |
 | 5 | Tests | `make check` 1,668 passed (1,596 at the start of Steps 5–7); `make test-integration` 27; `make test-corpus` 18; `make test-index-corpus` 5; mutation check 6/6 | ✔ |
-| 6 | Key test | F4-P2 not judged (Gate 2: `vector` cannot be strictly better than itself); owner's review "Yes, confirmed" | ⏳ |
+| 6 | Key test | Owner's review "Yes, confirmed" of the frozen `vector` configuration (16.9) and its measured metrics (14.4, 15.3). F4-P2 not judged (Gate 2: `vector` cannot be strictly better than itself) | ✔ by the owner's amendment (16.16) |
 
-**Phase 4 is not closed.** DoD 6 needs a candidate that passes F4-P2 on the holdout, plus the owner's review. The holdout is still unspent: it was not measured after the baseline.
+**Phase 4 was not closed at this point.** DoD 6 needed a candidate that passes F4-P2 on the holdout, plus the owner's review. The holdout is still unspent: it was not measured after the baseline. The owner closed the phase later by amending the criterion (16.16).
 
-The next iteration is the owner's call:
+The next iteration was the owner's call:
 1. a dev-only diagnosis of the reranker's regressions and its paraphrase bias, with the owner's review;
 2. a designed change, approved by the owner;
 3. a new freeze;
@@ -1967,8 +1968,49 @@ The latency of `hybrid_rerank_vote` is not reliable: the host suspended in the m
 - **What the vote fixed.** All the reranker's regressions, the real ones (`q05_es`, `v2_020`) included. hit@5 rose from 26 to 29 queries, and ES hit@5 from 0.64 to 0.79.
 - **What it cost.** One query lost #1 (hit@1 0.53 → 0.50), and hit@3 and MRR@5 dropped slightly.
 - **The rule (F4-R6).** `vector` and `vector_rerank_vote` remain, and `vector` wins on MRR@5 (0.6127 against 0.6098), so the rule stops again.
-- **Decision** [U], 2026-12-01: the owner kept the rule. `vector` stays the default; the vote modes stay implemented, tested and selectable. Phase 4 stays open (DoD 6 ⏳, the holdout unspent), and the project moves on to Phase 5 with `vector`. Improving the reranker (for example `bge-reranker-v2-m3` under F4-P8, with a new ES holdout) is a future iteration.
-- **The frozen record.** `eval/retrieval_frozen.json` predates the vote modes (`src/retrieval/` changed), so `make key-test` refuses until a new freeze, as intended.
+- **Decision** [U], 2026-12-01: the owner kept the rule. `vector` stays the default; the vote modes stay implemented, tested and selectable. Phase 4 stayed open (DoD 6 ⏳, the holdout unspent; closed later by the amendment, 16.16), and the project moves on to Phase 5 with `vector`. Improving the reranker (for example `bge-reranker-v2-m3` under F4-P8, with a new ES holdout) is a future iteration.
+- **The frozen record.** `eval/retrieval_frozen.json` predated the vote modes (`src/retrieval/` changed), so `make key-test` refused until a new freeze, as intended. It was frozen again for the closure (16.16).
+
+**16.16 Closure of Phase 4: the owner's amendment** [U], 2026-12-01
+
+*Why the phase could not close as defined.* DoD 6 was tied to F4-P2: the frozen configuration had to be strictly better than `vector` on the holdout, in hit@5 or MRR@5. Under the owner's rule F4-R6 the frozen configuration is `vector` itself (16.7, 16.15), so that test cannot pass by definition. Running it would only have spent the holdout.
+
+*The amendment, decided by the owner after both dev ablations.*
+- **DoD 6** ("for a specific question, retrieval returns the snippets that answer it, in the correct order") is met by:
+  - the owner's Gate 3 review of the frozen configuration: "Yes, confirmed" over the 56 queries and the CLI (16.9);
+  - its measured metrics: the v2 baseline, with chunk hit@5 0.7143 and MRR@5 0.5714 over 56 queries (15.3).
+- **F4-P2** is recorded as its own last clause: no component improved on dev without regressions, so BM25, RRF and the reranker (plain or as a vote) stay implemented, tested and **off by default**, selectable through `RETRIEVAL_MODE`.
+- **The key test** (`make key-test`) is not run for this configuration.
+
+*What this does and does not establish.*
+- It establishes that the frozen retriever works and was reviewed.
+- It does **not** show that hybrid search or reranking improve retrieval: on dev none did under the rule (16.7, 16.15).
+- The holdout remains **unspent**: a future candidate (for example a multilingual reranker, F4-P8) can be judged on it once, with F4-P2 as written.
+
+*Frozen at closure.* `make freeze-retrieval KEY_FLAGS=--overwrite` with the owner's OK:
+- mode `vector`; top_n 5, branch top-k 20, RRF k 60, weights 1.0;
+- 10 files under `src/retrieval/`;
+- the record's sha256 starts `7e1d2fad`; every precondition is True.
+
+The final battery of 16.11 was run again on this state (16.17).
+
+**16.17 Final battery at closure** [M], 2026-12-01, 08:46–08:56 UTC, with sleep inhibited
+
+| Check | Result |
+|---|---|
+| `make check` | 1,674 passed, 32 deselected |
+| `make test-integration` | 27 |
+| `make test-corpus` | 18 |
+| `make test-index-corpus` | 5 |
+| `make verify-local` | OK |
+| `make audit-reranker` | OK (fenced: no network or telemetry; the control writes telemetry) |
+| `make golden-check` | OK, queries sha256 `7b172145…` |
+| `make eval-retrieval` | v1 identical to `eval/retrieval_baseline.json` except `created_utc` |
+| Baselines | `09803093…` (golden v1), `218fc62d…` (baseline v1), `d6228d97…` (baseline v2), all unchanged |
+| `uv lock --check` | OK |
+| Corpus | At `5c288080c88f0bfec435af0093a5155baaf7f343`, clean |
+| Git | No weights, index or golden file tracked |
+| User cache | No `.onnxruntime` directory |
 
 ## Appendix: Evidence and reproduction
 
