@@ -77,6 +77,14 @@ IMPORTS_UNDER_GUARD: tuple[str, ...] = (
     "src.retrieval.cli",
     "src.evaluation.ablation",
     "src.evaluation.key_test",
+    # Phase 5 Steps 1-5 (appended): the generation stack (client, prompt, verdict).
+    "httpx",
+    "src.ollama_client",
+    "src.health_check",
+    "src.generation.types",
+    "src.generation.llm",
+    "src.generation.prompt",
+    "src.generation.verdict",
 )
 
 _CHILD = textwrap.dedent(

@@ -44,6 +44,9 @@ SCAFFOLDED_MODULES: tuple[str, ...] = (
     "src.retrieval.cli",
     "src.evaluation.ablation",
     "src.evaluation.key_test",
+    # Phase 5 (Steps 1-5, appended)
+    "src.generation.types",
+    "src.generation.verdict",
 )
 
 
