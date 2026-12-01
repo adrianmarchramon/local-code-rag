@@ -38,3 +38,8 @@ eval/retrieval_golden.json
 eval/retrieval_golden*.json
 !eval/retrieval_golden*.example.json
 data/models/
+
+# --- Phase 5: the owner's generation questions stay local (owner's P10, D12); the synthetic
+# --- example is versioned ---
+eval/generation_golden*.json
+!eval/generation_golden*.example.json

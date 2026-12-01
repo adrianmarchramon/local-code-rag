@@ -47,6 +47,7 @@ REQUIRED_H2 = (
     "## 14. Phase 3 — Steps 5\u20137 and closure",  # \u2013: en dash
     "## 15. Phase 4 — Retrieval (Steps 1\u20134)",  # \u2013: en dash
     "## 16. Phase 4 — Retrieval (Steps 5\u20137 and closure)",  # \u2013: en dash
+    "## 17. Phase 5 — Grounded local generation (Steps 1\u20135)",  # \u2013: en dash
 )
 USER_PATH = re.compile(r"/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\", re.IGNORECASE)
 
@@ -211,3 +212,73 @@ def test_document_names_the_phase4_steps5_7_default_targets_and_records() -> Non
         "`eval/retrieval_frozen.json`",
     ):
         assert name in text
+
+
+def test_document_names_the_phase5_exit_codes_settings_and_policies() -> None:
+    """Section 17 must follow the code: the generation exit codes, settings and policies."""
+    from src.generation.prompt import ABSTAIN_MARKER
+    from src.indexing.build_index import ExitCode
+
+    text = "\n".join(_doc_lines())
+
+    for code, error in (
+        (ExitCode.GENERATION_TIMEOUT, "GenerationTimeoutError"),
+        (ExitCode.CONTEXT_BUDGET, "ContextBudgetError"),
+        (ExitCode.INVALID_RESPONSE, "InvalidResponseError"),
+    ):
+        assert f"| {code.value} | `{error}` |" in text  # a row of the 17.4 table
+    for name, default in (
+        ("GENERATION_CONTEXT_TOKENS", config.DEFAULT_GENERATION_CONTEXT_TOKENS),
+        ("MAX_QUESTION_CHARS", config.DEFAULT_MAX_QUESTION_CHARS),
+        ("GENERATION_SEED", config.DEFAULT_GENERATION_SEED),
+    ):
+        assert f"| `{name}` | {default} |" in text
+    assert (
+        "| `NUM_PREDICT_EXPLAIN` / `NUM_PREDICT_CODE` | "
+        f"{config.DEFAULT_NUM_PREDICT_EXPLAIN} / {config.DEFAULT_NUM_PREDICT_CODE} |"
+    ) in text
+    assert (
+        "| `FIRST_TOKEN_TIMEOUT_EXPLAIN` / `FIRST_TOKEN_TIMEOUT_CODE` | "
+        f"{config.DEFAULT_FIRST_TOKEN_TIMEOUT_EXPLAIN:g} / "
+        f"{config.DEFAULT_FIRST_TOKEN_TIMEOUT_CODE:g} s |"
+    ) in text
+    assert (
+        "| `GENERATION_TIMEOUT_EXPLAIN` / `GENERATION_TIMEOUT_CODE` | "
+        f"{config.DEFAULT_GENERATION_TIMEOUT_EXPLAIN:g} / "
+        f"{config.DEFAULT_GENERATION_TIMEOUT_CODE:g} s |"
+    ) in text
+    for name in (
+        f"`{ABSTAIN_MARKER}`",
+        "`truncate:false`",
+        "`truncate_guard`",
+        "`get_llm()`",
+        "`eval/generation_golden.example.json`",
+    ):
+        assert name in text
+
+
+def test_the_appendix_rows_r7_to_r11_live_in_the_appendix_only() -> None:
+    """Phase 4 had put five Appendix rows inside the 9.11 risk register (owner's item)."""
+    lines = _doc_lines()
+    appendix = lines.index("## Appendix: Evidence and reproduction")
+
+    for prefix in (
+        "| R7 | `make retrieve",
+        "| R8 | `make ablation`",
+        "| R9 | `make freeze-retrieval`",
+        "| R10 | `make test-integration` |",
+        "| R11 | From a new `mktemp -d` folder, synthetic repository",
+    ):
+        found = [i for i, line in enumerate(lines) if line.startswith(prefix)]
+        assert len(found) == 1, prefix
+        assert found[0] > appendix, prefix
+    start = next(i for i, line in enumerate(lines) if line.startswith("**9.11 Risk register"))
+    header = lines[start + 2]
+    rows = []
+    for line in lines[start + 4 :]:
+        if not line.startswith("|"):
+            break
+        rows.append(line)
+    assert header == "| # | Risk | Evidence | Recommendation |"
+    assert [row.split(" | ")[0] for row in rows] == [f"| R{n}" for n in range(1, 14)]
+    assert all(row.count("|") == header.count("|") for row in rows)

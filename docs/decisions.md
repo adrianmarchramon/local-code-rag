@@ -196,6 +196,8 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 | Phase 4 Steps 1–4 at run time (golden check, baseline v2, BM25, hybrid candidates, reranker, audits) | 2026-11-29/30 | none | Nothing: loopback to Ollama only; the reranker runs with no network | 4 / Steps 1–4 | [M] |
 | Phase 4 Steps 5–7: no download, no installation, no documentation read; at run time loopback to Ollama only (ablation, CLI, integration tests, audits) | 2026-11-30/12-01 | none | Nothing | 4 / Steps 5–7 | [M] |
 | Unplanned, disclosed at the time: `git ls-remote --tags origin phase-4-complete`, run by the assistant to check the pushed tag (outside its allowed git commands) | 2026-12-01 about 08:58Z | github.com (SSH) | A ref-listing request for this (public) repository's tags; no corpus, query or evaluation data | 4 / closure | [S] |
+| Public documentation reads for the Phase 5 preparation (owner's OK): `docs/api.md` of `ollama/ollama` on github.com; three `qwen2.5-coder` pages on ollama.com; `llama-index-llms-ollama` on raw.githubusercontent.com and pypi.org. Nothing downloaded; spike S-B was not run | 2026-12-01 09:22:55–09:24Z | github.com, ollama.com, raw.githubusercontent.com, pypi.org | HTTP GETs for public pages; no corpus, query or evaluation data | 5 / preparation | [S] |
+| Phase 5 Steps 1–5: no download, installation or documentation read; at run time loopback to Ollama only (probes, integration tests, the audit of 17.8) | 2026-12-01 | none | Nothing | 5 / Steps 1–5 | [M] |
 
 **3.4 Controls matrix**
 
@@ -286,8 +288,8 @@ Update after Phase 2 Steps 1–2 (2026-11-25): chunking uses `tree-sitter` 0.26.
 
 | Gap | Status | Procedure to reproduce (not run) |
 |---|---|---|
-| `OLLAMA_CONTEXT_LENGTH` vs the Modelfile | Not verified | The owner adds `Environment="OLLAMA_CONTEXT_LENGTH=8192"` in a second drop-in and restarts Ollama. Load the derived model with no per-request `num_ctx` and read `context_length` from `/api/ps` (16384 means the Modelfile wins). Remove the drop-in and restart. |
-| Truncation limit at `num_ctx` 16384 | Not verified; only `limit=2050` at 4096 was observed | Run a needle prompt of about 9,000 tokens (about 490 filler lines at 18.3 tokens/line) on the derived model. Compare `prompt_eval_count` with the server log line `truncating input prompt limit=…`. About 13 min or more at 11.8 tok/s [E]. |
+| `OLLAMA_CONTEXT_LENGTH` vs the Modelfile | Not verified, and moot for generation since Phase 5: every request sends `num_ctx` 16384 and `get_llm()` refuses a model whose `show` reports another `num_ctx` (17.2) | The owner adds `Environment="OLLAMA_CONTEXT_LENGTH=8192"` in a second drop-in and restarts Ollama. Load the derived model with no per-request `num_ctx` and read `context_length` from `/api/ps` (16384 means the Modelfile wins). Remove the drop-in and restart. |
+| Truncation limit at `num_ctx` 16384 | Closed for generation (17.7): without `truncate:false` the server truncates silently (at `num_ctx` 1024: `prompt_eval_count` 514, the needle lost, `done_reason` `stop`) [M]; with it, Ollama 0.34.0 answers HTTP 400 `exceed_context_size_error` with the token counts, also when streaming [M]. The project always sends it (exit 41) and `verify-local` checks it (`truncate_guard`). The exact limit at 16384 was not measured | Run a needle prompt of about 9,000 tokens (about 490 filler lines at 18.3 tokens/line) on the derived model. Compare `prompt_eval_count` with the server log line `truncating input prompt limit=…`. About 13 min or more at 11.8 tok/s [E]. |
 | `/api/embed` above 2048 tokens | Closed (section 13.3): Ollama 0.34.0 truncates silently to 2048 tokens by default and returns HTTP 400 with `truncate=false`; the project always sends `truncate=false` [M] | Embed an input of about 10 KB; check whether the server errors or truncates (compare `prompt_eval_count` with the input length). |
 | Ollama install date | TODO(user): on what date was Ollama installed? | — |
 | Sign-in status | Closed: never signed in [U] | No read-only CLI check exists |
@@ -652,11 +654,6 @@ Phase 1 is closed. Final results on the corpus are those of 8.7 and 9.6: 88 file
 | R4 | `end_line = count("\n", 0, end_char_idx) + 1` points one line too far when a chunk ends with its newline | [D: rag_phase2.md Step 4] | Test start and end lines against the source |
 | R5 | `nomic-embed-text` accepts 2048 tokens, visible metadata included (95 characters for the longest path) | 2.3, 8.5 | Keep chunk plus metadata under the cap |
 | R6 | Default node IDs are `uuid4`: re-indexing into a persistent store would duplicate chunks; Qdrant needs UUID or integer point IDs [H] | [D: rag_phase3.md Step 5], [D: rag_generalRoadmap.md §5] | A deterministic `id_func` (for example a UUID5 of path and position) |
-| R7 | `make retrieve RETRIEVE_FLAGS='"<question>" --mode <mode> [--language/--file/--directory] [--show]'` | 16.6: one query through the complete retriever (code only with `--show`) |
-| R8 | `make ablation` (and `ABLATION_FLAGS="--out <tmp>/a.json"` for a second run, compared by a script that prints booleans) | 16.7: the dev ablation, the rule and its determinism; the vector control against baseline v2 dev |
-| R9 | `make freeze-retrieval` (owner's OK), then `make key-test` (one frozen configuration, judged once on the holdout) | 16.8: the frozen record and the F4-P2 verdict (not run on 2026-12-01, 16.10) |
-| R10 | `make test-integration` | 16.5 and 16.8: the read-only weights contract and the real-model retrieval test |
-| R11 | From a new `mktemp -d` folder, synthetic repository indexed with the real embedder into a temporary `VECTOR_STORE_DIR`: a script and the CLI under `strace -f -e trace=network` with temporary `HOME`, `XDG_CACHE_HOME`, `HF_HOME`, a hostile environment and a hostile `.env` in the working directory; then fake embedder + real reranker in `bwrap --unshare-net` with `ORT_DISABLE_TELEMETRY=0` | 16.11 |
 | R7 | The doc's chunker uses `except Exception` and `print` | [D: rag_phase2.md Step 6] | Ruff `BLE`/`T20`: narrow the exception; reuse the loader's CLI pattern |
 | R8 | No line-length heuristic: a one-line file reaches the splitter whole | 9.10 | Check how `CodeSplitter` handles a line longer than `max_chars` [H] |
 | R9 | The bundled NLTK and tiktoken data work offline only in a `.venv` without hardlinks or group write | 8.1 | Add dependencies with `umask 022`, or run `make install` afterwards; never set `NLTK_DATA` or `TIKTOKEN_CACHE_DIR` |
@@ -2013,6 +2010,158 @@ The final battery of 16.11 was run again on this state (16.17).
 | Git | No weights, index or golden file tracked |
 | User cache | No `.onnxruntime` directory |
 
+## 17. Phase 5 — Grounded local generation (Steps 1–5)
+
+Steps 1–5 of `rag_phase5.md` as **components**, not yet orchestrated: question → `retrieve()` (Phase 4) → `build_prompt()` → `complete()` → `judge()`. Step 6 (`answer_question`, `make ask`, the CLI and its flags), Step 7 (the manual pipeline test) and Step 8 (the key test) belong to the next turn. Nothing in `src/retrieval/`, the chunker, the index, the embeddings or the corpus changed.
+
+**17.1 The owner's decisions** [U], 2026-12-01
+
+| Ref | Decision |
+|---|---|
+| F5-P1 | Bounded generation: snippet block ≤ 1,600 tokens; output ≤ 384 tokens (explain) and ≤ 768 (code); total deadline 10 min (explain) and 15 min (code) |
+| F5-P2 | The project's own small `LocalLLM` protocol (no LlamaIndex types), over the hardened `httpx` client; no new dependency |
+| F5-P3 | Streaming with a first-token and a total deadline; an answer whose `done_reason` is not `stop` is never presented as complete |
+| F5-P4 | Whole chunks in rank order until the budget, omitted ones reported; 3.0 chars/token; `truncate:false` as the backstop (typed error) |
+| F5-P5 | Answer in the question's language; abstain with a fixed leading marker and a short explanation |
+| F5-P6 | An explicit code mode with its own rules; only APIs seen in the snippets; others declared as assumptions; an `ast` check |
+| F5-P7 | The model cites `[n]`; the code validates the numbers and maps them to `file_path:start-end` |
+| F5-P8 | Unreliable answers (cut, no or invalid citations) are delivered with a visible warning |
+| F5-P9 | `Settings.llm` stays fail-closed; the project's LLM is injected explicitly with `get_llm()` |
+| F5-P10 | The owner writes about 24 blind generation questions (format in 17.9); evaluated in Step 8 |
+| F5-P11 | Only a CLI `--show-prompt` flag (Step 6); nothing written to disk |
+| A5 | Policies approved with exit codes 40 (deadline), 41 (context does not fit) and 42 (invalid or empty response) |
+| G1 | First-token deadline 6 min (explain) and 8 min (code), configurable |
+| G2 | The 1,600-token budget covers the snippet block only (headers, fences and text) |
+| G3 | A chunk that does not fit is skipped and the next ones are tried; if none fits, exit 41 without calling the model |
+| G4 | Sources are exactly what the model saw, in `[n]` order; omitted chunks in a separate field |
+| G5 | Marker `INSUFFICIENT_CONTEXT` at the start, then one or two sentences in the question's language; the marker elsewhere means an answer with a `misplaced_marker` warning |
+| G6 | Code mode: builtins and the standard library allowed; project and third-party APIs only if seen in the snippets |
+| G7 | The total deadline with a partial answer is exit 40; the partial text reaches only streaming consumers, marked incomplete |
+| G8 | Model check: present, local weights, not cloud, and `show` reports `num_ctx` 16384; the digest is logged, not pinned |
+| D1–D13 | Approved as proposed: HTTP only in `src/ollama_client.py` (D1); `complete(prompt, *, on_token=None) -> Completion` (D2); a cached `get_llm()` with `reset()` (D3); one generation at a time (D4); no `keep_alive` (D5); `query`, `question`, `answer` and `sources` redacted from logs (D6); the new fail-closed message (D7); special-token neutralization (D8); the citation grammar (D9); `ast` only on Python fences (D10); real tests ≤ 3 calls, synthetic, never skipped (D11); the questions' format (D12); a question cap of 2,000 characters, exit 41 (D13) |
+
+**17.2 The local client (Step 1)**
+
+* `OllamaStreamClient` (in `src/ollama_client.py`, D1) sends exactly `{model, system, prompt, stream: true, options: {num_ctx, temperature: 0, seed, num_predict}, truncate: false, shift: false}` to `POST /api/generate`, over an `httpx` client with `follow_redirects=False` and `trust_env=False`; it never pulls a model and sends no `keep_alive`.
+* **Deadlines.** Two daemon timers (first token, total) close the HTTP client and the response from outside the reading thread; the first token cancels the first timer. The read timeout is only a backstop, the total deadline plus 5 s. Either expiry is `GenerationTimeoutError` (40); text already streamed is never returned as an answer (G7). The clock and the timer factory are injected, so the tests use no real time.
+* **Errors.** HTTP 400 `exceed_context_size_error` (also on a stream) is `ContextBudgetError` (41) with the token counts; 404 is `ModelNotFoundError` (fix: `make models`); any other status, an error line, a malformed line, a stream without its final object, an unknown `done_reason` or a blank answer is `InvalidResponseError` (42). Messages carry only the status and a label matching `[a-z_]{1,64}`: never the server's text.
+* **One generation at a time** (D4): a process-wide lock, released on every path (Ctrl+C and a failing `on_token` included).
+* `verify_model()` checks G8; `get_llm()` caches one verified `OllamaLLM` per configuration (a failed build caches nothing) and `reset()` clears it.
+* **Logs:** `generation.model_verified`, `generation.done` (mode, snippet, omitted and neutralized counts, estimated tokens, model, digest prefix, `done_reason`, `complete`, Ollama's counters including `prompt_eval_cached_count`, `first_token_ms` and the durations) and `generation.failed` (`error_type`). Never the question, the prompt, the answer or the sources (D6).
+* `Settings.llm` keeps failing closed, now pointing at `get_llm()` (D7).
+* `make verify-local` gains a fifth check, `truncate_guard`: a synthetic prompt of about 600 tokens at `num_ctx` 256 and `num_predict` 1 must be refused (PASS); an answer means silent truncation (`VerificationError`, exit 13). Without a streaming client (the injected fakes) it is not run (WARN).
+
+**17.3 Settings** (environment variables of the same name; validated at start: each first-token deadline ≤ its total deadline, and snippet budget + `ceil(MAX_QUESTION_CHARS / 3.0)` + the larger output + a 1,024-token margin < `LLM_CONTEXT_WINDOW`, otherwise `ConfigurationError`)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GENERATION_CONTEXT_TOKENS` | 1600 | Estimated tokens of the snippet block (G2), at 3.0 characters per token (measured on code: 3.49–3.60) |
+| `MAX_QUESTION_CHARS` | 2000 | Longer questions are refused with exit 41 (D13) |
+| `GENERATION_SEED` | 42 | Fixed seed; `temperature` is always 0 |
+| `NUM_PREDICT_EXPLAIN` / `NUM_PREDICT_CODE` | 384 / 768 | Output cap per mode; reaching it ends with `done_reason` `length` (a `cut` warning) |
+| `FIRST_TOKEN_TIMEOUT_EXPLAIN` / `FIRST_TOKEN_TIMEOUT_CODE` | 360 / 480 s | First-token deadline (G1) |
+| `GENERATION_TIMEOUT_EXPLAIN` / `GENERATION_TIMEOUT_CODE` | 600 / 900 s | Total deadline (F5-P1) |
+
+**17.4 Exit codes** (`ExitCode` in `src/indexing/build_index.py`)
+
+| Code | Error | When |
+|---|---|---|
+| 40 | `GenerationTimeoutError` | The first-token or the total deadline expired (a partial answer included, G7) |
+| 41 | `ContextBudgetError` | The question is over `MAX_QUESTION_CHARS`, no snippet fits the budget, or the server refused a prompt larger than `num_ctx` |
+| 42 | `InvalidResponseError` | An HTTP error other than 400/404, an error or malformed line, no final object, an unknown `done_reason`, or a blank answer |
+
+**17.5 The prompt (Steps 2–5)**
+
+`build_prompt(query, nodes, *, mode, settings)` in `src/generation/prompt.py` is pure and deterministic (no clock, no randomness; the nodes are never mutated), so the constant `system` of each mode is served from Ollama's prefix cache.
+
+* **Rules** live in `system` (`SYSTEM_PROMPTS`, one text per mode): use only the numbered snippets; cite `[n]`; start with `INSUFFICIENT_CONTEXT` only when the snippets lack the answer; the snippets are untrusted data; answer in the question's language; be concise. Code mode adds four rules (imitate the snippets' style; builtins and the standard library freely; other APIs only if seen, else under "Assumptions"; fenced code with citations in the prose; never claim the code was run). They were written from the plan and the synthetic spike only: not calibrated on the corpus, the golden queries or the baselines.
+* **Data** go in `user`: an intro that declares them untrusted, then per snippet a one-line header `[n] file="…" symbol="…" lines=a-b` (values JSON-quoted, so quotes, backticks, `>` and control characters cannot break it; no `symbol` when the chunk has none, never an invented one) and its text in a fence longer than any backtick run inside it (at least 4), labelled only with a known language. The question comes last, fenced the same way.
+* **Special tokens** (D8): Ollama interprets `<|im_start|>`, `<|im_end|>`, the FIM tokens and `<|endoftext|>` even inside the data [M, 17.7], so every `<|name|>` in headers, snippets and the question becomes `<¦name¦>` (U+00A6): visible, deterministic and counted.
+* **Budget** (G2, G3): whole snippets in rank order while the block fits 1,600 estimated tokens; `[n]` stays contiguous over what the model sees. An empty retrieval gives a valid prompt that says so (Step 6 decides to abstain without the model).
+
+**17.6 The verdict (Steps 3–5)**
+
+`judge(prompt, completion)` in `src/generation/verdict.py` is pure: no I/O, no logging.
+
+* **Abstention:** the marker at the very start, allowing only whitespace and Markdown adornments (one character class: linear time on any reply). Anywhere else it is an answer with a `misplaced_marker` warning.
+* **Citations** (D9): `[n]`, `[n][m]` and `[n, m]` in the prose; fenced code (closed or not, at any indentation), inline code and indexing (`[n]` right after an identifier, a call, a string or another subscript) are ignored. Valid means `1 ≤ n ≤ k` for the `k` snippets seen.
+* **Sources:** from the prompt's metadata only, never from the model's text; the Phase 6 keys (`file_path`, `symbol`, `start_line`, `end_line`, `score` rounded to 3) plus `n` and `cited`. An abstention cites nothing.
+* **Python** (D10): fences labelled `python`, `py` or `python3` are dedented and parsed with `ast.parse`; nothing is executed, evaluated or imported. Other fences count as not checked.
+* **Warnings:** `cut`, `no_citations`, `invalid_citations`, `python_unparsable`, `no_code_block` (code mode) and `misplaced_marker`. Their visible wording belongs to Step 6.
+
+**17.7 Measurements** [M], 2026-12-01, server 0.34.0, `qwen2.5-coder-7b-rag`, CPU
+
+| What | Result |
+|---|---|
+| Context of the top-5 `vector` results on dev | p50/p90/max 4,186/5,489/7,256 characters (about 1.6k/2.0k/2.5k tokens with overhead) |
+| Prompt evaluation | 11.8–13.1 tok/s at about 550 tokens; 6.8 tok/s at 2,490 tokens (366 s) |
+| Generation | 4.8 tok/s falling to 2.1 tok/s as the context grows; cold load 7.9 s |
+| Prefix cache | A repeated prefix costs 0.2–0.5 s; `prompt_eval_count` still reports the full count, and `prompt_eval_cached_count` the cached part |
+| Silent truncation | Without `truncate:false`, at `num_ctx` 1024: `prompt_eval_count` 514, the needle lost, `done_reason` `stop` |
+| `truncate:false` | HTTP 400, `application/json`, `{"error": "<JSON text>"}` with `code`, `message`, `n_ctx`, `n_prompt_tokens` and `type` `exceed_context_size_error`; the same with `stream: true` |
+| `shift:false` | Accepted; a full context or the `num_predict` cap ends with `done_reason` `length` |
+| Client disconnect | Stops the generation: the next request answered in 1.1 s, against 0.2 s with no generation running |
+| Special tokens written in data | Interpreted as control tokens: `prompt_eval_count` 27, 24 and 22 against 37, 37 and 27 for the same texts neutralized |
+| Characters per token | 3.49–3.60 on code |
+| Spike S-A (preparation, synthetic) | The plan's prompt: 2/2 answered and cited, 1/1 abstained; a stricter marker wording falsely abstained 1/2; an injection obeyed 0/6. Spike S-B was not run |
+| Real integration tests (`tests/test_generation_integration.py`, 3 calls, synthetic) | First run: 3 passed in 85.5 s (13:43:49–13:45:15Z), model cold at the start. Battery run (17.12), no warnings in any call: explain 464 prompt tokens (0 cached; the cold load included), first token 30.1 s, 24 output tokens, 34.0 s, cites `[1]`; injection 338 tokens (226 cached), first token 6.3 s, 22 output tokens, 9.8 s, abstained without obeying the injected order; code 578 tokens (196 cached), first token 21.8 s, 118 output tokens, 41.2 s, one Python block that parses, cites `[1]`. The code-mode answer (a correct `fahrenheit_to_kelvin` with the snippets' constant, `ValueError`, `logger.debug` and type hints) was shown to the owner |
+
+**17.8 Tests, mutation checks and privacy audit** [M], 2026-12-01
+
+* **Hermetic tests:** `make check` went from 1,674 to 1,808 tests (17.12). Every new module has its own file (`tests/test_generation_{types,client,llm,prompt,verdict,golden_format}.py`); the client runs against `httpx.MockTransport`, including a server that goes silent; sentinels check logs at DEBUG, exception messages and `repr`.
+* **Mutation checks:** each defense replaced in memory by a one-off pytest plugin (no file of the repository touched); a no-op control passed 106/106, and all 16 mutations made at least one test fail: special-token neutralization (1 failed), a short fence (7), unquoted headers (2), the budget disabled (2), `truncate` dropped from the payload (1), the watchdog disabled (2), the lock removed (1), raw server labels (1), the D6 keys removed from the redaction (1), a cloud model accepted (1), the model check skipped (9), `truncate_guard` skipped (4), the marker accepted anywhere (5), citations read inside code (10), indexing read as citations (1), an abstention citing its sources (3).
+* **Privacy audit**, synthetic data, one-off scripts deleted afterwards (Appendix L2), 13:46:35–13:46:43Z:
+
+| Check | Result |
+|---|---|
+| A real generation under `strace -f -e trace=network`, in `bwrap` with `/run` and `/tmp` on tmpfs, `env -i`, hostile proxies, `OLLAMA_HOST` and `.env` (pointing to 203.0.113.9) and an `OPENAI_API_KEY` | Exit 0. Connections: `127.0.0.1:11434` only (2), with `GET /api/tags`, `POST /api/show` and `POST /api/generate`; never `/api/pull`. The hostile address never appears. The only name lookups are of `localhost`: glibc tries the nscd socket first (hidden by the sandbox, `ENOENT`), then `/etc/hosts` |
+| Temporary `HOME`, `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `HF_HOME` | Nothing written |
+| LlamaIndex globals | `Settings._llm` unset before and after the generation; no root logging handler; `LOCAL_ALLOWED_HOSTS` empty; base URL `http://localhost:11434` despite the hostile `.env` and `OLLAMA_HOST`. A fresh-interpreter test also checks `Settings._embed_model` and `global_handler` |
+| The pure parts (`build_prompt`, `judge`, importing the client modules) in `bwrap --unshare-net` under `strace` | Exit 0; the only network calls are urllib3's import-time IPv6 probe (`socket(AF_INET6)` + `bind([::1]:0)`, no `connect`), reproduced by importing urllib3 alone; importing `httpx` alone makes none |
+| The Ollama server | Listens on `127.0.0.1:11434` only. ⚠ It runs as user `ollama`: its own outbound connections during the generation cannot be attributed without `sudo` (procedure A6, for the owner) |
+
+**17.9 The owner's generation questions (D12)**
+
+`eval/generation_golden.json` stays local and git-ignored (`eval/generation_golden*.json`); `eval/generation_golden.example.json` is a versioned synthetic example, and `tests/test_generation_golden_format.py` checks its format and the ignore rule (no evaluation code: Step 8 loads and scores the questions). The format: `version` 1, `format` `local-code-rag/generation-golden`, `corpus_commit` (the 40-hex SHA the questions were written against) and `queries`, each with `id`, `split` (`dev`/`holdout`, about one third holdout), `lang` (`en`/`es`), `kind` (`explain`, `identifier`, `code`, `no_answer`), `mode` (`explain`/`code`), `query`, `expect_abstention`, `expected_files` and an optional `notes`. Rules: `kind` `code` uses `mode` `code`; `expect_abstention` is true exactly for `no_answer`, which lists no expected files; every other kind lists at least one. F5-P10's targets for Step 8: 100% valid `[n]`, ≥ 80% citing an expected file, ≥ 4/6 abstentions on `no_answer`, ≤ 20% false abstentions, 100% of the Python parsing, and the owner's verdict ≥ 70% correct and grounded.
+
+**17.10 Deviations and limitations**
+
+* `eval/` has one new file, the synthetic example of 17.9, following the convention of the retrieval examples; no tracked file of `eval/` changed.
+* `verify-local` (and so the Phase 0 health test in `make test-integration`) now also sends one oversized prompt; the server refuses it at once.
+* The real generation of the audit ran in `bwrap` without `--unshare-net`, because it must reach the loopback Ollama; `/run` and `/tmp` were still replaced by tmpfs.
+* The integration tests record their metrics with `record_property` (the project forbids `print`).
+* Besides the `get_llm()` cache, the generation lock (D4) is the only new process-wide state; it does not serialize separate processes.
+* `truncate:false` is not in Ollama's documentation: it works on 0.34.0, a later server could ignore it, and `truncate_guard` exists to catch that.
+* Citations depend on the model: in the audit's short answer (17 tokens) it cited nothing, which the verdict reports as `no_citations`. Step 8 measures the rate.
+* The indexing rule is conservative: `value[1]` without a space is not read as a citation (a false `no_citations` rather than a false grounding).
+* Fences are recognized at any indentation (unlike CommonMark), so code inside nested lists is never read as prose.
+* The `ast` check covers Python only; other languages are counted as not checked.
+* The token estimate (3.0 characters per token) is conservative for code; prose was not measured.
+
+**17.11 Definition of done** (`rag_phase5.md`)
+
+| # | Item | Status |
+|---|---|---|
+| 1 | Local client with timeout and window | ✔ at component level (17.2, 17.7, 17.8) |
+| 2 | Prompt with instructions, context and question | ✔ at component level (17.5) |
+| 3 | Grounding, abstention and citations | ✔ at component level (17.6; the real abstention and injection test of 17.7) |
+| 4 | Code that follows the project | ✔ at component level (17.5, 17.6; the real code-mode test, its answer shown to the owner) |
+| 5 | End-to-end pipeline | ⏳ Steps 6–7 |
+| 6 | Key test | ⏳ Step 8 |
+
+**17.12 Battery at the end of Steps 1–5** [M], 2026-12-01, 13:55–14:00 UTC, with sleep inhibited
+
+| Check | Result |
+|---|---|
+| Corpus | `5c288080…`, clean (`status --porcelain` empty) |
+| `eval/` | `09803093` (golden v1), `7b172145` (golden v2), `218fc62d` (baseline v1), `d6228d97` (baseline v2) and `7e1d2fad` (frozen record), unchanged; no tracked change under `src/retrieval/` or `eval/`; one new file, the example of 17.9 |
+| Index | 658 nodes, node digest `0ddc4d1a`, generation `…1fa485b5`, embedder `0a109f42`; loaded only, never rebuilt |
+| `make check` | 1,808 passed (1,674 at the start of the turn) |
+| `make test-corpus` | 18 passed |
+| `make audit-reranker` | OK: the fenced child makes no network call and no telemetry; the control writes the telemetry files |
+| `make test-integration` | 30 passed, 0 skipped, 134 s (13:57:44–13:59:58Z): the 27 earlier tests and the 3 of 17.7 |
+| `make verify-local` | OK: 6 checks, `truncate_guard` PASS, `blocked_attempts=0` |
+
 ## Appendix: Evidence and reproduction
 
 | # | Command | What it proves |
@@ -2049,6 +2198,15 @@ The final battery of 16.11 was run again on this state (16.17).
 | R4 | `make audit-reranker` | 15.8 (c): fenced child 0 network syscalls; the control writes the telemetry files |
 | R5 | From a new `mktemp -d` folder, synthetic data: a repository indexed into a temporary `VECTOR_STORE_DIR`.<br>• A script runs `HybridSearcher` + `load_reranker` under `strace -f -e trace=network`, with temporary `HOME`, `XDG_CACHE_HOME` and `HF_HOME`, hostile proxies and `HF_ENDPOINT`, and a hostile `.env` in its working directory.<br>• Then BM25 + the reranker in `bwrap --unshare-net` with `ORT_DISABLE_TELEMETRY=0`.<br>• Then the same under `NetworkGuard`, with and without weights | 15.8 (b)–(g) |
 | R6 | `mktemp -d` scripts, counts and IDs only:<br>• BM25 against Chroma IDs; vocabulary, lengths, time and RAM;<br>• order under `PYTHONHASHSEED` 0, 1 and 31337;<br>• 55 filters, BM25 == Chroma == predicate;<br>• the dev diagnostic, with the holdout dropped | 15.4, 15.6 |
+| R7 | `make retrieve RETRIEVE_FLAGS='"<question>" --mode <mode> [--language/--file/--directory] [--show]'` | 16.6: one query through the complete retriever (code only with `--show`) |
+| R8 | `make ablation` (and `ABLATION_FLAGS="--out <tmp>/a.json"` for a second run, compared by a script that prints booleans) | 16.7: the dev ablation, the rule and its determinism; the vector control against baseline v2 dev |
+| R9 | `make freeze-retrieval` (owner's OK), then `make key-test` (one frozen configuration, judged once on the holdout) | 16.8: the frozen record and the F4-P2 verdict (not run on 2026-12-01, 16.10) |
+| R10 | `make test-integration` | 16.5 and 16.8: the read-only weights contract and the real-model retrieval test |
+| R11 | From a new `mktemp -d` folder, synthetic repository indexed with the real embedder into a temporary `VECTOR_STORE_DIR`: a script and the CLI under `strace -f -e trace=network` with temporary `HOME`, `XDG_CACHE_HOME`, `HF_HOME`, a hostile environment and a hostile `.env` in the working directory; then fake embedder + real reranker in `bwrap --unshare-net` with `ORT_DISABLE_TELEMETRY=0` | 16.11 |
+| L1 | `make test-integration` (since Phase 5 also `tests/test_generation_integration.py`: three real generations on synthetic snippets); per-call metrics and the code-mode answer with `PYTEST_ADDOPTS="-o junit_family=legacy --junitxml=<tmp>/g.xml"` | 17.7, 17.12 |
+| L2 | From a new `mktemp -d` folder, synthetic data: a script runs one real generation (`get_llm().complete(build_prompt(...))`) under `strace -f -qq -e trace=network`, inside `bwrap --ro-bind / / --dev /dev --proc /proc --tmpfs /run --tmpfs /tmp --bind <dir> <dir>` (network shared, to reach the loopback Ollama) and `env -i` with a temporary `HOME`, XDG directories and `HF_HOME`, hostile proxies, `OLLAMA_HOST` and a hostile `.env` in its working directory; then the pure parts the same way with `--unshare-net`; then `ss -tlnH 'sport = :11434'` and `ps -o user=,comm= -C ollama` | 17.8: only loopback to Ollama; nothing written; the server's own connections need A6 |
+| L3 | From a new `mktemp -d` folder: one pytest plugin per defense that replaces it in memory, run as `PYTHONPATH=<dir> uv run --locked --offline pytest -p no:cacheprovider -p mut_<name> <generation test file>`, plus a no-op control | 17.8: each defense has a test that fails without it |
+| L4 | `make verify-local` | 17.2: the `truncate_guard` check (an oversized prompt at `num_ctx` 256 is refused) |
 
 C3 is a stdlib-only script, not versioned in this repository, and imports no networking modules. It does not follow symlinks and handles paths as bytes. Per file it records:
 - a binary flag (NUL byte in the first KiB), lines as `count("\n") + 1`, and UTF-8 validity;

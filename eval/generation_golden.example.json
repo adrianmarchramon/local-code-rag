@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "format": "local-code-rag/generation-golden",
+  "corpus_commit": "0000000000000000000000000000000000000000",
+  "queries": [
+    {
+      "id": "gen-ex-01",
+      "split": "dev",
+      "lang": "en",
+      "kind": "explain",
+      "mode": "explain",
+      "query": "What does celsius_to_kelvin add to its argument?",
+      "expect_abstention": false,
+      "expected_files": ["src/units.py"]
+    },
+    {
+      "id": "gen-ex-02",
+      "split": "dev",
+      "lang": "es",
+      "kind": "identifier",
+      "mode": "explain",
+      "query": "¿Qué excepción lanza kelvin_to_celsius y cuándo?",
+      "expect_abstention": false,
+      "expected_files": ["src/units.py"],
+      "notes": "Synthetic example: the invented module of tests/test_generation_integration.py."
+    },
+    {
+      "id": "gen-ex-03",
+      "split": "holdout",
+      "lang": "en",
+      "kind": "code",
+      "mode": "code",
+      "query": "Write fahrenheit_to_kelvin in the same style as the unit converters.",
+      "expect_abstention": false,
+      "expected_files": ["src/units.py"]
+    },
+    {
+      "id": "gen-ex-04",
+      "split": "holdout",
+      "lang": "es",
+      "kind": "no_answer",
+      "mode": "explain",
+      "query": "¿Qué motor de base de datos usa el proyecto?",
+      "expect_abstention": true,
+      "expected_files": []
+    }
+  ]
+}
