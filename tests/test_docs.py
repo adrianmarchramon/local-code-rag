@@ -49,6 +49,7 @@ REQUIRED_H2 = (
     "## 16. Phase 4 — Retrieval (Steps 5\u20137 and closure)",  # \u2013: en dash
     "## 17. Phase 5 — Grounded local generation (Steps 1\u20135)",  # \u2013: en dash
     "## 18. Phase 5 — Pipeline, CLI and the key test (Steps 6\u20138)",  # \u2013: en dash
+    "## 19. Phase 5 — New candidates and the code-mode amendment",
 )
 USER_PATH = re.compile(r"/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\", re.IGNORECASE)
 
@@ -304,5 +305,24 @@ def test_document_names_the_phase5_steps6_8_targets_exit_and_records() -> None:
         "`--show-prompt`",
         "`--review-dir`",
         "`answer_question(",
+    ):
+        assert name in text, name
+
+
+def test_document_names_the_code_mode_amendment_and_the_v2_records() -> None:
+    """Section 19 must follow the scoring: the amended verdict, its code metric, the v2 records."""
+    from src.evaluation import generation
+
+    text = "\n".join(_doc_lines())
+
+    assert "2026-12-03" in generation.OWNER_TARGET_TEXT
+    for name in (
+        "`owner_verdict`",
+        "`owner_verdict_code`",
+        "`--require-holdout`",
+        "`eval/generation_golden_v2.json`",
+        "`eval/generation_frozen_v2.json`",
+        "`eval/generation_verdict_v2.json`",
+        "**19.6 The owner's amendment of code mode**",
     ):
         assert name in text, name

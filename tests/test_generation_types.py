@@ -38,7 +38,7 @@ def test_generation_defaults_are_the_owner_decisions() -> None:
         2000,
         42,
     )
-    assert (s.num_predict_explain, s.num_predict_code) == (384, 768)
+    assert (s.num_predict_explain, s.num_predict_code) == (640, 768)  # 384 until 2026-12-03
     assert (s.first_token_timeout_explain, s.generation_timeout_explain) == (360.0, 600.0)
     assert (s.first_token_timeout_code, s.generation_timeout_code) == (480.0, 900.0)
 
@@ -82,7 +82,7 @@ def test_invalid_generation_settings_fail_closed(env: dict[str, str], match: str
 def test_mode_limits_live_in_one_place() -> None:
     settings = GenerationSettings.from_config()
 
-    assert settings.limits(AnswerMode.EXPLAIN) == ModeLimits(384, 360.0, 600.0)
+    assert settings.limits(AnswerMode.EXPLAIN) == ModeLimits(640, 360.0, 600.0)
     assert settings.limits(AnswerMode.CODE) == ModeLimits(768, 480.0, 900.0)
     assert (settings.num_ctx, settings.chars_per_token) == (16384, 3.0)
 

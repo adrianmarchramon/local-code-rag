@@ -13,6 +13,7 @@
 | 2026-11-30/12-01 | 4: Retrieval (Steps 5–7 and closure) | The complete retriever, its CLI, the ablation and the key-test design; Phase 4 closed by the owner's amendment of DoD 6 (section 16). |
 | 2026-12-01 | 5: Generation (Steps 1–5) | The local streaming client, the prompt, the verdict and code mode, as components (section 17). |
 | 2026-12-01/02 | 5: Generation (Steps 6–8) | The pipeline, the presentation, the CLI, the tests and the evaluation; Gate 2, two calibrations, the amended Python target and the key test (section 18). Phase 5 stays open: the key test failed (2026-12-02); its holdout is spent. |
+| 2026-12-02/03 | 5: Generation (new candidates) | Golden v2, candidate 2 (partial answers) and candidate 3 (the 14B model), the budget pre-check and the owner's amendment of code mode (section 19). Phase 5 stays open; the holdout of golden v2 is unspent. |
 
 ## 0. How to read this document
 
@@ -203,6 +204,8 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 | Public documentation reads for the Phase 5 preparation (owner's OK): `docs/api.md` of `ollama/ollama` on github.com; three `qwen2.5-coder` pages on ollama.com; `llama-index-llms-ollama` on raw.githubusercontent.com and pypi.org. Nothing downloaded; spike S-B was not run | 2026-12-01 09:22:55–09:24Z | github.com, ollama.com, raw.githubusercontent.com, pypi.org | HTTP GETs for public pages; no corpus, query or evaluation data | 5 / preparation | [S] |
 | Phase 5 Steps 1–5: no download, installation or documentation read; at run time loopback to Ollama only (probes, integration tests, the audit of 17.8) | 2026-12-01 | none | Nothing | 5 / Steps 1–5 | [M] |
 | Phase 5 Steps 6–8: no download, installation or documentation read; at run time loopback to Ollama only (integration tests, the audit of 18.6, synthetic reproductions and calibrations); the owner's runs on the corpus happen in the owner's terminal | 2026-12-01/02 | none | Nothing | 5 / Steps 6–8 | [M] |
+| `ollama pull qwen2.5-coder:14b` (run by the owner; 9.0 GB) | 2026-12-02 15:32:34–15:45:54Z | Ollama registry | Pull requests | 5 / candidate 3 (19.3) | [U] |
+| Phase 5 candidates 2–3: no other download, installation or documentation read; at run time loopback to Ollama only (synthetic checks, the 14B measurement); the owner's runs on the corpus happen in the owner's terminal | 2026-12-02/03 | none | Nothing | 5 / section 19 | [M] |
 
 **3.4 Controls matrix**
 
@@ -2063,7 +2066,7 @@ Steps 1–5 of `rag_phase5.md` as **components**, not yet orchestrated: question
 | `GENERATION_CONTEXT_TOKENS` | 1600 | Estimated tokens of the snippet block (G2), at 3.0 characters per token (measured on code: 3.49–3.60) |
 | `MAX_QUESTION_CHARS` | 2000 | Longer questions are refused with exit 41 (D13) |
 | `GENERATION_SEED` | 42 | Fixed seed; `temperature` is always 0 |
-| `NUM_PREDICT_EXPLAIN` / `NUM_PREDICT_CODE` | 384 / 768 | Output cap per mode; reaching it ends with `done_reason` `length` (a `cut` warning) |
+| `NUM_PREDICT_EXPLAIN` / `NUM_PREDICT_CODE` | 640 / 768 | Output cap per mode (explain: 384 until calibration 1 of 19.7); reaching it ends with `done_reason` `length` (a `cut` warning) |
 | `FIRST_TOKEN_TIMEOUT_EXPLAIN` / `FIRST_TOKEN_TIMEOUT_CODE` | 360 / 480 s | First-token deadline (G1) |
 | `GENERATION_TIMEOUT_EXPLAIN` / `GENERATION_TIMEOUT_CODE` | 600 / 900 s | Total deadline (F5-P1) |
 
@@ -2286,7 +2289,7 @@ Every expected file reached the context (`in_context` yes for all 12 answerable 
 
 Diagnostics (no target): the expected file reached the context for all 18 answerable questions (holdout included), so every failure is a generation failure, not a retrieval one; 3 of the 6 answerable holdout questions abstained with the file in front of the model (none in dev), which also costs their citation; no deadline, budget or invalid-response error; no answer cut; 1,665.6 s in total (median 61.6 s per question). The owner's verdict misses its target even on dev, where no false abstention happened. [H] The rules that made dev cite and the explicit abstention clause did not generalize: the model abstains on unseen answerable questions and part of its answers are not judged correct and grounded.
 
-By the owner's rule (F4-R8) the phase stays open: nothing is tuned and re-judged on this holdout, which is spent. TODO(user): the next step (for example a new candidate, such as another prompt approach or a larger local model, measured on new blind questions with a new holdout).
+By the owner's rule (F4-R8) the phase stays open: nothing is tuned and re-judged on this holdout, which is spent. The next step, new candidates on new blind questions, is section 19.
 
 **18.9 Deviations and limitations**
 
@@ -2340,6 +2343,66 @@ Result [U], 2026-12-02 10:13–10:18 UTC: 300 one-second samples during a comple
 | `make test-integration` | 32 passed, 0 skipped, 283 s |
 | `make test-index-corpus` | 5 passed, 307 s |
 | Current fingerprint = frozen | Not applicable at the battery: the owner froze afterwards (11:08:56Z, `127a78b4…`), and the key-test run and `--judge` verified the match |
+
+## 19. Phase 5 — New candidates and the code-mode amendment
+
+**19.1 The owner's decisions** [U], 2026-12-02/03
+
+* After the failed key test (18.8), new candidates, one hypothesis each, judged on new blind questions: `eval/generation_golden_v2.json` (git-ignored; 36 questions, the 24 of 18.8 as dev and 12 new ones as holdout, written before any answer of a new candidate; sha256 `5c893b56…`; `make generation-check` OK).
+* The targets of 18.8 (Python ≥ 80% as amended); at most 2 calibrations per candidate, generic changes only; the verdict on the 36 questions with the holdout required to pass on its own; the records `eval/generation_frozen_v2.json` and `eval/generation_verdict_v2.json`; the holdout runs only with the frozen fingerprint; a failure keeps the phase open.
+* The owner's review categories: A, a false abstention with the answer in context; B, incomplete; C, a factual error about the code; D, a claim the snippets do not support; E, a misattributed citation; F, the needed snippet missing from what the model saw; G, code: style, invented APIs, or code that does not parse or run; H, other (the language, the marker's form). The 10 failures of 18.8: 4 of quality (C, D, G), 3 A and 3 F (1 by the budget, 2 by chunk ranking: Phase 4, reported and not compensated).
+
+**19.2 Candidate 2: partial answers in explain mode** (the owner's Gate 1, 2026-12-02)
+
+* Rule 3 in explain mode: abstain only when no snippet is relevant; when the snippets cover part of the question, answer that part with citations, say what is missing and do not write the marker. The explain reminder repeats it. Code mode keeps the strict rule 3 and its reminder byte for byte as in 18.4: in the synthetic check, changing the shared rule made the 7B glue `[1]` to the opening fence again.
+* The leading marker is recognized in any case, with `_` or a space between its words, after Markdown adornments (`MARKER_PATTERN` in `src/generation/verdict.py`, used by `render.py`); the check for a marker elsewhere in the reply stays exact.
+* `--freeze` with `--require-holdout`: the holdout must also pass with no calibration (`src/evaluation/`, outside the fingerprint).
+* Synthetic check [M]: the 5 generation integration tests passed; a partial question in English was answered, the Spanish one abstained; a Spanish question with no answer abstained.
+* Dev v2 [U], fingerprint `f15c121d…`, the default model and settings: every automatic target met (`[n]` 24/24, expected file cited 16/18, abstention 6/6, false abstentions 1/18, Python 5/6); the owner's verdict 16/24 = 66.7% (explain 5/6, identifier 4/6, code 1/6, no_answer 6/6). Not frozen.
+* The 8 dev failures: 1 answer cut at the explain output limit (384 tokens, `cut,no_citations`), 1 F by the budget, 2 F by chunk ranking, 4 of quality (3 of them code).
+
+**19.3 The 14B measurement** [M], 2026-12-02 15:53–16:10Z, synthetic repositories only
+
+The owner downloaded `qwen2.5-coder:14b` (ID `9ec8897f747e`, 9.0 GB; 3.3) and derived `qwen2.5-coder-14b-rag-8k` from it (ID `b0b742e90d49`, `num_ctx` 8192) with a temporary Modelfile; `ollama/Modelfile` and the project defaults did not change.
+
+| Measure | Result |
+|---|---|
+| Memory | Swap full at the peak (4,095/4,095 MiB, +2.5 GB); at least 1,133 MiB available; no OOM |
+| Prompt evaluation | 8–19 tok/s |
+| Generation | About 2.4 tok/s |
+| First token | 191.5 s for 1,358 prompt tokens (cold load 29 s) |
+| The 5 generation integration tests | Passed, 440 s |
+| Synthetic code requests | 3/3 blocks parse |
+
+**19.4 Candidate 3: the 14B with candidate 2's prompt** (environment only: `CODE_MODEL=qwen2.5-coder-14b-rag-8k`, `LLM_CONTEXT_WINDOW=8192`, deadlines 720/1200 s in explain mode and 900/1500 s in code mode)
+
+* Dev v2 [U], fingerprint `33e5fb38…`, other applications closed: 5,561.5 s (median 236.5 s per question, 150.7–361.7 s). Two runs stopped with exit 11 (`OllamaUnavailableError`, `RemoteProtocolError`); each resumed from the review directory with the same environment and lost nothing.
+* Every automatic target met (`[n]` 24/24, expected file cited 15/18, abstention 6/6, false abstentions 2/18, Python 6/6). The owner's verdict 17/24 = 70.8%, or 16/24 counting one identifier answer written in the wrong language (explain 5/6, identifier 5/6 or 4/6, code 1/6, no_answer 6/6); grounded 22/24.
+* The owner's criterion (≥ 17/24 and code clearly better than 1/6) was not met: not frozen. The 7 failures (one answer can count in several categories): B 1, C 4, D 2, F 3, G 2, H 1 and a partial A; two more answers in the wrong language.
+* [H] Code correctness is a limit of the local models this machine can run, not of the prompt: 1/6 with the 7B and with the 14B, mostly logic errors (C) with the right snippets in context.
+
+**19.5 The budget pre-check** [U], 2026-12-03, no model call (the `omitted` counts kept in candidate 3's states)
+
+* 11 of the 24 dev questions had 1 or 2 snippets omitted by the budget (1,600 estimated tokens: G2 in 17.1; when it was chosen, the 5 snippets of a median question fitted and about 4 at the p90 [E]).
+* Of the three F failures, the owner found with `make retrieve` that two lacked the needed block among the 5 retrieved (Phase 4 ranking, which a bigger budget does not fix) and one had it at rank 4, omitted by the budget (a code question).
+* The answer cut at 384 tokens had nothing omitted; it was cut with both models.
+* A bigger snippet budget would fix no question outside code mode, so it is not proposed.
+
+**19.6 The owner's amendment of code mode** [U], 2026-12-03, before anything of golden v2 was frozen and before its holdout was run
+
+* Code mode is **experimental**. The owner's verdict on the `code` questions is reported apart, with no target (`owner_verdict_code`); the ≥ 70% target covers the `explain`, `identifier` and `no_answer` questions (`owner_verdict`). Every automatic target is unchanged and still covers the code questions (valid `[n]`, expected file cited, false abstentions, Python ≥ 80%).
+* Reason: two models, the same 1/6 on code (19.2, 19.4). At that rate, ≥ 70% on the 36 questions would need about 92% of all the others.
+* Implemented in `score()` (`src/evaluation/generation.py`, outside the fingerprint, so `f15c121d…` does not change); the records of 18.8 are not recomputed.
+* Under it, candidate 2's dev verdict is 15/18 = 83.3% and candidate 3's 15/18 or 16/18; code 1/6 apart for both.
+
+**19.7 Candidate 2, calibration 1: the explain output cap** [U], 2026-12-03
+
+* The owner chose to calibrate before the freeze, one generic change: `NUM_PREDICT_EXPLAIN` (the default in `src/config.py`) from 384 to 640, which amends the explain output bound of F5-P1. Reason: one dev answer was cut at 384 tokens with both models while nothing was omitted (19.5); the holdout has to pass on its own, and a cut answer loses its citations. It costs time only on answers longer than 384 tokens. The code limit (768) and the deadlines do not change; the window check still passes (the larger output is still code's 768).
+* The prompt and the code under `src/generation/` are candidate 2's; the effective settings, and so the fingerprint, change.
+
+**19.8 Status**
+
+Phase 5 stays open: nothing of golden v2 is frozen and its holdout is unspent. Next: dev v2 with calibration 1, the owner's marks, the freeze under 19.6 (Gate 3), the key test on the 36 questions and `--judge`.
 
 ## Appendix: Evidence and reproduction
 

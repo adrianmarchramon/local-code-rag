@@ -13,7 +13,11 @@ Separate pieces, so the scoring can be checked by hand:
   <= 20% false abstentions; >= 80% of the Python checks pass (the owner's amendment of
   2026-12-02, before the holdout was run; it was 100%; a ``code`` question answered without
   a code block fails); the owner's verdict >= 70% correct and grounded (an expected
-  abstention counts as correct). A 40/41/42 counts as a failure wherever it applies.
+  abstention counts as correct) over the ``explain``, ``identifier`` and ``no_answer``
+  questions: the owner's amendment of 2026-12-03 (before anything of golden v2 was frozen
+  or its holdout run) made code mode experimental, so the verdict on the ``code`` questions
+  is reported apart, with no target; every automatic target still covers them. A 40/41/42
+  counts as a failure wherever it applies.
 * **Review** (owner's Gate 1): ``--review-dir`` is mandatory for a run, 0700 and refused
   inside this repository or the indexed one. Per question it holds the state (resumable,
   written atomically, reused only when the fingerprint matches) and a 0600 review file
@@ -104,6 +108,13 @@ SCORED_ERRORS: Final = (GenerationTimeoutError, ContextBudgetError, InvalidRespo
 MAX_CALIBRATIONS: Final = 2  # owner's Gate 1
 # The owner's amendment of 2026-12-02 (before the holdout was run): it was 100%.
 PYTHON_TARGET: Final = 0.8
+# The owner's amendment of 2026-12-03 (before anything of golden v2 was frozen or its holdout
+# run): code mode is experimental. The owner's verdict on the code questions is reported apart,
+# with no target; the >= 70% covers the other kinds. The automatic targets are unchanged.
+CODE_KIND: Final = "code"
+OWNER_TARGET: Final = 0.7
+OWNER_TARGET_TEXT: Final = ">= 70% of explain, identifier, no_answer (amended 2026-12-03)"
+OWNER_CODE_TEXT: Final = "reported apart, no target: code mode is experimental (amended 2026-12-03)"
 
 
 class InputMismatch(Exception):  # noqa: N818 (internal control flow, never raised out of main)
@@ -244,7 +255,7 @@ class Metric:
     passed: int
     total: int
     target: str
-    met: bool | None  # None when no question applies
+    met: bool | None  # None when no question applies, or the metric has no target
 
     @property
     def value(self) -> float | None:
@@ -268,13 +279,14 @@ def _ratio(name: str, flags: Sequence[bool], target: str, ok: Callable[[float], 
 
 
 def _python_applies(r: QuestionResult) -> bool:
-    return r.kind == "code" or r.python_checked > 0
+    return r.kind == CODE_KIND or r.python_checked > 0
 
 
 def _python_ok(r: QuestionResult) -> bool:
     if r.error is not None:
         return False
-    no_block = r.kind == "code" and r.status == AnswerStatus.ANSWERED.value and r.code_blocks == 0
+    answered = r.status == AnswerStatus.ANSWERED.value
+    no_block = r.kind == CODE_KIND and answered and r.code_blocks == 0
     return r.python_failed == 0 and not no_block
 
 
@@ -329,8 +341,15 @@ def score(
     ]
     if marks is not None:
         metrics.append(
-            _ratio("owner_verdict", [_owner_ok(r, marks) for r in ok], ">= 70%", lambda v: v >= 0.7)
+            _ratio(
+                "owner_verdict",
+                [_owner_ok(r, marks) for r in ok if r.kind != CODE_KIND],
+                OWNER_TARGET_TEXT,
+                lambda v: v >= OWNER_TARGET - 1e-9,
+            )
         )
+        code = [_owner_ok(r, marks) for r in ok if r.kind == CODE_KIND]
+        metrics.append(Metric("owner_verdict_code", sum(code), len(code), OWNER_CODE_TEXT, None))
     return {m.name: m for m in metrics}
 
 
@@ -408,13 +427,18 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def freeze_record(fp: Mapping[str, object], calibrations: int) -> dict[str, object]:
+def freeze_record(
+    fp: Mapping[str, object], calibrations: int, *, require_holdout: bool = False
+) -> dict[str, object]:
+    """``holdout_required``: after any calibration, or when the owner asks for it explicitly
+    (candidate 2: the design used the old questions, which are now dev)."""
     return {
         "format": FROZEN_FORMAT,
         "version": 1,
         "created_utc": _now(),
         "fingerprint_sha256": fingerprint_sha256(fp),
         "calibration_iterations": calibrations,
+        "holdout_required": require_holdout or calibrations > 0,
         "fingerprint": dict(fp),
     }
 
@@ -556,7 +580,7 @@ def verdict_record(
     dev = score([r for r in results if r.split == "dev"], marks)
     raw_calibrations = frozen.get("calibration_iterations", 0)
     calibrations = raw_calibrations if isinstance(raw_calibrations, int) else 0
-    holdout_required = calibrations > 0
+    holdout_required = calibrations > 0 or frozen.get("holdout_required") is True
     passed = all_met(overall) and (all_met(holdout) or not holdout_required)
     return {
         "format": VERDICT_FORMAT,
@@ -629,6 +653,11 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         default=0,
         help=f"with --freeze: calibration iterations done on dev (0-{MAX_CALIBRATIONS})",
+    )
+    parser.add_argument(
+        "--require-holdout",
+        action="store_true",
+        help="with --freeze: the holdout must also meet every target, even without calibrations",
     )
     parser.add_argument("--overwrite", action="store_true", help="replace an existing record")
     parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN)
@@ -760,7 +789,8 @@ def _run(
         )
         fp_sha = fingerprint_sha256(fp)
         if args.freeze:
-            _write_new(args.frozen, freeze_record(fp, args.calibrations), args.overwrite)
+            record = freeze_record(fp, args.calibrations, require_holdout=args.require_holdout)
+            _write_new(args.frozen, record, args.overwrite)
             out.write(f"frozen fingerprint {fp_sha}\nRESULT: OK (frozen)\n")
             return EXIT_PASS
         review = prepare_review_dir(args.review_dir, [_PROJECT_ROOT, repo])

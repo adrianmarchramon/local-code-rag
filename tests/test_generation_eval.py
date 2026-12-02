@@ -118,7 +118,9 @@ def test_the_metrics_match_the_hand_computation() -> None:
         "abstention": (2, 3, True),  # n1 n3 of n1..n3: 2/3 >= 4/6
         "no_false_abstention": (5, 7, False),  # a3 abstained and a6 failed: 2/7 > 20%
         "python_parses": (1, 4, False),  # a4 only: a5 no block, a6 failed, a7 does not parse
-        "owner_verdict": (6, 10, False),  # a1 a4 a5 a7 + n1 n3 (expected abstentions)
+        # amended 2026-12-03: code questions are reported apart, with no target
+        "owner_verdict": (4, 7, False),  # a1 a7 + n1 n3 (expected abstentions) of 7: 57%
+        "owner_verdict_code": (2, 3, None),  # a4 a5 of a4..a6 (a6 failed)
     }
     assert {k: (m.passed, m.total, m.met) for k, m in metrics.items()} == expected
     assert metrics["abstention"].value == pytest.approx(2 / 3)
@@ -150,8 +152,29 @@ def test_a_clean_run_meets_every_target() -> None:
 
     metrics = score(clean, marks)
 
-    assert all(m.met for m in metrics.values())
+    assert all(m.met for name, m in metrics.items() if name != "owner_verdict_code")
+    assert metrics["owner_verdict_code"].met is None  # no target: code mode is experimental
     assert all_met(metrics)
+
+
+@pytest.mark.parametrize(("right", "met"), [(7, True), (6, False)])
+def test_the_amended_owner_verdict_leaves_code_out_and_reports_it_apart(
+    right: int, met: bool
+) -> None:
+    others = [r(f"e{i}") for i in range(9)] + [r("n1", "no_answer", status="abstained")]
+    code = [r(f"c{i}", "code", checked=1, blocks=1) for i in range(6)]
+    marks = {x.id: Mark(i < right - 1, True) for i, x in enumerate(others)}  # n1 is right anyway
+    marks |= {x.id: Mark(False, True) for x in code}  # every code answer wrong
+
+    metrics = score([*others, *code], marks)
+
+    verdict, apart = metrics["owner_verdict"], metrics["owner_verdict_code"]
+    assert (verdict.passed, verdict.total, verdict.met) == (right, 10, met)
+    assert verdict.target == ">= 70% of explain, identifier, no_answer (amended 2026-12-03)"
+    assert (apart.passed, apart.total, apart.met) == (0, 6, None)
+    assert apart.target.startswith("reported apart, no target")
+    assert all_met(metrics) is met
+    assert metrics["python_parses"].total == 6  # the automatic targets still cover code
 
 
 def test_without_marks_there_is_no_owner_verdict_and_empty_sets_are_not_applicable() -> None:
@@ -191,6 +214,25 @@ def test_the_holdout_must_also_pass_when_dev_was_calibrated(
     assert record["checks"] == {"all_targets_met": True, "holdout_targets_met": False}
     assert record["holdout_required"] is (calibrations > 0)
     assert record["passed"] is passed
+
+
+def test_the_owner_can_require_the_holdout_without_calibrations() -> None:
+    results = [
+        *[r(f"d{i}") for i in range(30)],
+        r("n1", "no_answer", status="abstained"),
+        r("h1", split="holdout"),
+        r("h2", split="holdout", cited=False),  # holdout: 1/2 cite
+    ]
+    marks = {x.id: Mark(True, True) for x in results}
+    frozen = module.freeze_record({"x": 1}, 0, require_holdout=True)
+
+    record = verdict_record(results, marks, frozen)
+
+    assert frozen["holdout_required"] is True
+    assert module.freeze_record({"x": 1}, 0)["holdout_required"] is False
+    assert module.freeze_record({"x": 1}, 1)["holdout_required"] is True
+    assert record["holdout_required"] is True
+    assert record["passed"] is False
 
 
 def test_the_verdict_record_names_no_question() -> None:
@@ -390,9 +432,10 @@ def test_the_holdout_needs_the_frozen_fingerprint(
     assert _main(repo, paths, "--split", "holdout", *review)[0] == 13
     assert _main(repo, paths, "--freeze")[0] == 0
     assert _main(repo, paths, "--freeze")[0] == 13  # never overwritten silently
-    assert _main(repo, paths, "--freeze", "--overwrite")[0] == 0
+    assert _main(repo, paths, "--freeze", "--overwrite", "--require-holdout")[0] == 0
     frozen = json.loads(paths["frozen"].read_text(encoding="utf-8"))
     assert frozen["calibration_iterations"] == 0
+    assert frozen["holdout_required"] is True
     code, out = _main(repo, paths, "--split", "all", *review)
     assert code == 0
     assert "h1" not in out

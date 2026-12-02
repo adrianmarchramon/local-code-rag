@@ -132,7 +132,9 @@ GENERATION_CHARS_PER_TOKEN: Final = 3.0  # conservative estimate; 3.49-3.60 meas
 GENERATION_MARGIN_TOKENS: Final = 1_024  # system prompt, headers and template overhead
 DEFAULT_MAX_QUESTION_CHARS: Final = 2_000  # D13: longer questions are refused (exit 41)
 DEFAULT_GENERATION_SEED: Final = 42
-DEFAULT_NUM_PREDICT_EXPLAIN: Final = 384
+# Candidate 2, calibration 1 (owner's OK, 2026-12-03): 384 cut one dev answer with both the
+# 7B and the 14B model while nothing was omitted (docs 19.7).
+DEFAULT_NUM_PREDICT_EXPLAIN: Final = 640
 DEFAULT_NUM_PREDICT_CODE: Final = 768
 DEFAULT_FIRST_TOKEN_TIMEOUT_EXPLAIN: Final = 360.0  # seconds (G1)
 DEFAULT_FIRST_TOKEN_TIMEOUT_CODE: Final = 480.0
