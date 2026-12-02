@@ -71,6 +71,11 @@ class OllamaLLM:
     def settings(self) -> GenerationSettings:
         return self._settings
 
+    @property
+    def model_digest(self) -> str | None:
+        """The digest verified at start (logged and fingerprinted, not pinned: G8)."""
+        return self._digest
+
     def complete(self, prompt: Prompt, *, on_token: TokenCallback | None = None) -> Completion:
         limits = self._settings.limits(prompt.mode)
         request = StreamRequest(

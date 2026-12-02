@@ -83,14 +83,15 @@ index: ## Build or refresh the vector index of REPO_PATH (needs local Ollama; no
 # --- Search and retrieval evaluation (Phase 3, Steps 5-6) -----------------------------------
 # Both load the verified index (never re-index) and refuse a stale or incompatible one. The
 # recipes start with @ so make never echoes your query. `search --show` and `eval-retrieval
-# --review-dir` print code: run them in your own terminal.
-# Examples: make search SEARCH_FLAGS='"how are tokens checked?" --top-k 5'
+# --review-dir` print code: run them in your own terminal. Since Phase 5 (Steps 6-8) the query
+# is read from stdin ONLY: in SEARCH_FLAGS the shell would run its backticks (docs section 18).
+# Examples: printf '%s\n' 'how are tokens checked?' | make search SEARCH_FLAGS='--top-k 5'
 #           make eval-retrieval EVAL_FLAGS="--json"
 SEARCH_FLAGS ?=
 EVAL_FLAGS ?=
 .PHONY: search eval-retrieval
 search: ## Search the verified index (needs local Ollama; code only with --show)
-	@$(UV_RUN) python -m src.indexing.search $(SEARCH_FLAGS)
+	@$(UV_RUN) python -m src.indexing.search - $(SEARCH_FLAGS)
 
 eval-retrieval: ## Evaluate retrieval on eval/retrieval_golden.json (ranks by ID; needs Ollama)
 	@$(UV_RUN) python -m src.evaluation.retrieval $(EVAL_FLAGS)
@@ -104,6 +105,15 @@ GOLDEN_V2 ?= eval/retrieval_golden_v2.json
 .PHONY: golden-check
 golden-check: ## Validate the v2 golden file: counts and quotas only (offline; no index, no Ollama)
 	@$(UV_RUN) python -m src.evaluation.retrieval --golden $(GOLDEN_V2) --check-only
+
+# --- Generation questions (Phase 5, Step 8) ------------------------------------------------
+# Validates the owner's eval/generation_golden.json (git-ignored) against the repository: the
+# format, corpus_commit = HEAD, expected files with chunks and the Gate 1 quotas. Prints counts
+# and the sha256 only: no question text, no index, no Ollama. GENERATION_CHECK_FLAGS takes
+# paths only (--golden, --repo, --rules-file), never a question.
+.PHONY: generation-check
+generation-check: ## Validate the owner's generation questions: counts and sha256 only (offline)
+	@$(UV_RUN) python -m src.evaluation.generation_golden --check-only $(GENERATION_CHECK_FLAGS)
 
 # Phase 2 (Step 7) adds its key test, tests/test_chunking_corpus_integration.py, to this target.
 # --- Phase 1 key test (Step 7) ------------------------------------------------------------
@@ -174,12 +184,50 @@ audit-reranker: ## Audit: reranker makes no network call and no telemetry (bwrap
 # One query through the complete retriever: loads the verified index with the current nodes
 # (drift checked, never re-indexes), builds the retriever once, prints locations, scores and
 # per-branch ranks; code only with --show. The query is never logged. Needs local Ollama, and
-# the reranker weights for the *_rerank modes. Example:
-#   make retrieve RETRIEVE_FLAGS='"how is the config loaded?" --mode hybrid --directory src'
+# the reranker weights for the *_rerank modes. The query is read from stdin only (Phase 5):
+#   printf '%s\n' 'how is the config loaded?' | make retrieve RETRIEVE_FLAGS='--mode hybrid --directory src'
 RETRIEVE_FLAGS ?=
 .PHONY: retrieve
 retrieve: ## Retrieve with the configured mode (needs Ollama; weights for *_rerank; code only with --show)
-	@$(UV_RUN) python -m src.retrieval.cli $(RETRIEVE_FLAGS)
+	@$(UV_RUN) python -m src.retrieval.cli - $(RETRIEVE_FLAGS)
+
+# --- Ask (Phase 5, Steps 6-7) --------------------------------------------------------------
+# One question through the whole pipeline: the verified index is loaded (never rebuilt), the
+# answer streams with its citations, warnings and sources. The question is read from stdin
+# ONLY, never from a make variable: make expands "$" in variables and the shell runs the
+# backticks of an interpolated variable (measured with GNU Make 4.4.1; docs section 18).
+# ASK_FLAGS takes options only (--mode code, --language, --file, --directory, --show-prompt).
+#   printf '%s\n' 'How is the configuration loaded?' | make ask
+#   make ask ASK_FLAGS='--mode code' < question.txt
+#   make ask        (on a terminal: it asks for the question)
+ASK_FLAGS ?=
+.PHONY: ask
+ask: ## Answer a question read from stdin, with citations (needs Ollama; minutes on CPU)
+	@$(UV_RUN) python -m src.generation.cli - $(ASK_FLAGS)
+
+# --- Generation evaluation and key test (Phase 5, Step 8) ---------------------------------
+# The owner's questions (eval/generation_golden.json, git-ignored) through the real pipeline
+# (answer_question). --review-dir is mandatory and private: 0700, refused inside this
+# repository or the indexed one, deleted by the owner. It holds the resumable state, one
+# review file per question (question, answer, what the model saw) and marks.json, the owner's
+# correct/grounded marks. stdout: dev one line per ID (no text); holdout aggregates only. The
+# holdout runs only with the frozen fingerprint. Flags take paths and options, never a question.
+#   D=$$(mktemp -d); make eval-generation EVAL_GENERATION_FLAGS="--review-dir $$D"      (dev)
+#   make freeze-generation FREEZE_GENERATION_FLAGS="--calibrations 0"   (owner's Gate 3 OK)
+#   make key-test-generation KEY_GENERATION_FLAGS="--review-dir $$D"            (all, 1x)
+#   make key-test-generation KEY_GENERATION_FLAGS="--review-dir $$D --judge"   (verdict)
+EVAL_GENERATION_FLAGS ?=
+FREEZE_GENERATION_FLAGS ?=
+KEY_GENERATION_FLAGS ?=
+.PHONY: eval-generation freeze-generation key-test-generation
+eval-generation: ## Run the owner's dev generation questions (needs Ollama; private --review-dir; hours)
+	@$(UV_RUN) python -m src.evaluation.generation $(EVAL_GENERATION_FLAGS)
+
+freeze-generation: ## Record the generation fingerprint (owner's Gate 3 OK; never overwritten silently)
+	@$(UV_RUN) python -m src.evaluation.generation --freeze $(FREEZE_GENERATION_FLAGS)
+
+key-test-generation: ## Key test: all questions with the frozen fingerprint, then --judge (aggregates)
+	@$(UV_RUN) python -m src.evaluation.generation --split all $(KEY_GENERATION_FLAGS)
 
 # --- Ablation (Phase 4, Step 6) ----------------------------------------------------------------
 # Every mode on the golden v2 *dev* split through the same pipeline retrieve() runs; writes

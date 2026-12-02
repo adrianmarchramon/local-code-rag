@@ -35,7 +35,11 @@ from src.generation.types import DONE_LENGTH, AnswerMode, Completion, Prompt
 PYTHON_LABELS: Final = frozenset({"python", "py", "python3"})
 # One character class, no nested quantifiers: linear on any model output (a reply that
 # opens with a long rule of "-" or "#" must not backtrack exponentially).
-_LEADING_MARKER: Final = re.compile(rf"\A[\s#>*_`~\-]*{ABSTAIN_MARKER}(?![A-Za-z0-9]|_[A-Za-z0-9])")
+# What may precede the marker: whitespace and Markdown adornments (shared with render.py).
+MARKER_ADORNMENTS: Final = r"\s#>*_`~\-"
+# Not followed by a letter or digit, nor by "_" + letter or digit (INSUFFICIENT_CONTEXT_FLAG).
+MARKER_END: Final = r"(?![A-Za-z0-9]|_[A-Za-z0-9])"
+_LEADING_MARKER: Final = re.compile(rf"\A[{MARKER_ADORNMENTS}]*{ABSTAIN_MARKER}{MARKER_END}")
 _CITATION: Final = re.compile(r"\[(\d{1,4}(?:\s*,\s*\d{1,4})*)\]")
 # Any indentation (fences inside nested list items count as code here).
 _FENCE_OPEN: Final = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")

@@ -1,7 +1,8 @@
 """Deterministic fake of the project's LLM (Phase 5): no Ollama, no network, no model.
 
 It satisfies :class:`src.generation.types.LocalLLM`. Each call takes the next scripted item
-(the last one repeats): a :class:`FakeReply` (text and ``done_reason``) or an exception to
+(the last one repeats): a :class:`FakeReply` (text and ``done_reason``), a function of the
+prompt that returns one, a :class:`FakePartial` (streams, then raises) or an exception to
 raise (a deadline, a context that does not fit, an invalid response...). A blank reply
 behaves like the real client and raises :class:`InvalidResponseError`. ``on_token``
 receives the text word by word, as a stream would. Every prompt received is recorded.
@@ -11,7 +12,7 @@ Not a test module (pytest does not collect it).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from src.errors import InvalidResponseError
@@ -26,8 +27,26 @@ class FakeReply:
     done_reason: str = DONE_STOP
 
 
+@dataclass(frozen=True)
+class FakePartial:
+    """Streams ``text`` and then raises ``error`` (a deadline that expires mid-answer)."""
+
+    text: str
+    error: BaseException
+
+
+Reply = FakeReply | str
+ScriptItem = Reply | BaseException | FakePartial | Callable[[Prompt], Reply]
+
+
+def _stream(text: str, on_token: TokenCallback | None) -> None:
+    if on_token is not None:
+        for index, word in enumerate(text.split(" ")):
+            on_token(word if index == 0 else " " + word)
+
+
 class FakeLLM:
-    def __init__(self, script: Sequence[FakeReply | str | BaseException] = ("ok [1]",)) -> None:
+    def __init__(self, script: Sequence[ScriptItem] = ("ok [1]",)) -> None:
         if not script:
             raise ValueError("the script needs at least one item")
         self._script = list(script)
@@ -44,12 +63,15 @@ class FakeLLM:
         self._calls += 1
         if isinstance(item, BaseException):
             raise item
+        if isinstance(item, FakePartial):
+            _stream(item.text, on_token)
+            raise item.error
+        if callable(item):
+            item = item(prompt)  # a reply computed from the prompt (e.g. which [n] to cite)
         reply = FakeReply(item) if isinstance(item, str) else item
         if not reply.text.strip():
             raise InvalidResponseError("the fake model returned a blank answer")
-        if on_token is not None:
-            for index, word in enumerate(reply.text.split(" ")):
-                on_token(word if index == 0 else " " + word)
+        _stream(reply.text, on_token)
         return Completion(
             text=reply.text,
             done_reason=reply.done_reason,
