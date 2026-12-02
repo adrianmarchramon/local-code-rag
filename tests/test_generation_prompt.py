@@ -74,7 +74,15 @@ def test_code_mode_adds_its_own_rules_to_the_common_ones() -> None:
     explain = SYSTEM_PROMPTS[AnswerMode.EXPLAIN]
     code = SYSTEM_PROMPTS[AnswerMode.CODE]
 
-    assert code.startswith(explain)
+    # Every common rule is shared except rule 3, which depends on the mode (candidate 2).
+    explain_lines, code_lines = explain.splitlines(), code.splitlines()
+    assert len(code_lines) > len(explain_lines)
+    for index, line in enumerate(explain_lines):
+        if line.startswith("3. "):
+            assert "only part of the answer, answer that part" in line
+            assert code_lines[index].startswith("3. If the snippets do not contain the answer")
+        else:
+            assert code_lines[index] == line
     assert "Assumptions" in code
     assert "standard library" in code
     assert "Never claim that you ran" in code
@@ -176,6 +184,15 @@ def test_the_rules_ask_for_a_sources_line_the_language_and_assumptions() -> None
     assert "End every reply with one line in this form: Sources: [1], [3]" in explain
     assert "a question in Spanish gets a reply in Spanish" in explain
     assert "explain in one or two sentences what is missing" in explain
+    # Candidate 2: answer the covered part; abstain only when no snippet is relevant.
+    assert "If no snippet is relevant to the question, start your reply with" in explain
+    assert "If the snippets contain only part of the answer, answer that part, citing it" in explain
+    assert (
+        "if they cover only part of the question, answer that part" in REMINDERS[AnswerMode.EXPLAIN]
+    )
+    assert "only if no snippet is relevant" in REMINDERS[AnswerMode.EXPLAIN]
+    assert "do not write INSUFFICIENT_CONTEXT anywhere" in REMINDERS[AnswerMode.EXPLAIN]
+    assert "only part of the answer" not in code  # code mode keeps the strict rule 3
     assert "Assumptions:" in code
     assert "Assumptions" not in explain
     # Calibration 1 (dev): the order of a code reply, and nothing but code inside a fence.

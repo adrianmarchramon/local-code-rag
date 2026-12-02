@@ -57,6 +57,9 @@ def _completion(text: str, done_reason: str = "stop") -> Completion:
         "> _INSUFFICIENT_CONTEXT_ nothing.",
         "\n\n- INSUFFICIENT_CONTEXT",
         "`INSUFFICIENT_CONTEXT`",
+        "Insufficient_context: none.",  # candidate 2: any case
+        "INSUFFICIENT CONTEXT - nothing.",  # and a space between the words
+        "**insufficient context**",
     ],
 )
 def test_the_marker_at_the_start_is_an_abstention(text: str) -> None:
@@ -71,6 +74,8 @@ def test_the_marker_at_the_start_is_an_abstention(text: str) -> None:
         ("INSUFFICIENT_CONTEXTUAL reasons", True),
         ("INSUFFICIENT_CONTEXT_FLAG is a constant [1]", True),
         ("The answer [1].", False),
+        ("There is insufficient context for X [1].", False),  # strict away from the start
+        ("INSUFFICIENT  CONTEXT x", False),  # two spaces: not the marker
     ],
 )
 def test_the_marker_elsewhere_is_not_an_abstention(text: str, misplaced: bool) -> None:

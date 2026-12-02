@@ -4,8 +4,9 @@
 reaches it through :class:`MarkdownGuard` and is followed by a deterministic footer
 (owner's Steps 6-8 Gate 1):
 
-* **Abstention** (G5): a leading ``INSUFFICIENT_CONTEXT`` (the verdict's own rule) becomes
-  :data:`ABSTAIN_NOTICE`; the model's explanation is kept.
+* **Abstention** (G5): a leading ``INSUFFICIENT_CONTEXT`` (the verdict's own rule: any case,
+  ``_`` or a space between the words) becomes :data:`ABSTAIN_NOTICE`; the model's explanation
+  is kept.
 * **Images**: outside fenced code, ``![`` becomes ``!\\[``, so rendering never fetches a URL.
   Inline code spans are not tracked: they are escaped too (conservative).
 * **Link reference definitions**: outside fenced code, a ``[`` that opens a line (after
@@ -36,7 +37,13 @@ from collections.abc import Mapping, Sequence
 from typing import Final
 
 from src.generation.prompt import ABSTAIN_MARKER
-from src.generation.verdict import MARKER_ADORNMENTS, Source, Verdict, VerdictWarning
+from src.generation.verdict import (
+    MARKER_ADORNMENTS,
+    MARKER_PATTERN,
+    Source,
+    Verdict,
+    VerdictWarning,
+)
 
 ABSTAIN_NOTICE: Final = "**Not found in the indexed code.**"
 NO_RESULTS_TEXT: Final = (
@@ -63,6 +70,7 @@ WARNING_TEXTS: Final[Mapping[VerdictWarning, str]] = {
 
 _ADORNMENTS: Final = re.compile(rf"[{MARKER_ADORNMENTS}]*")
 _ALNUM: Final = re.compile(r"[A-Za-z0-9]")
+_MARKER: Final = re.compile(MARKER_PATTERN, re.IGNORECASE)  # the verdict's tolerant marker
 # After the marker: closing adornments, then an optional ":" "." "-" or dash, with spaces.
 _TAIL: Final = re.compile(r"[*_`~]*[ \t]*[:.\-\u2013\u2014]?[ \t]*")
 _FENCE_OPEN: Final = re.compile(r" {0,3}(`{3,}|~{3,})")
@@ -144,13 +152,13 @@ class MarkdownGuard:
     def _start(self, *, final: bool) -> _Step:
         pending = self._pending
         rest = pending[_end(_ADORNMENTS, pending) :]
-        undecided = rest == "" or (
-            len(rest) < len(ABSTAIN_MARKER) and ABSTAIN_MARKER.startswith(rest)
-        )
-        if undecided and not final:
+        size = len(ABSTAIN_MARKER)
+        # A prefix of the marker in any case, with "_" or a space between the words.
+        partial = len(rest) < size and ABSTAIN_MARKER.startswith(rest.upper().replace(" ", "_"))
+        if (rest == "" or partial) and not final:
             return None
-        if rest.startswith(ABSTAIN_MARKER):
-            after = rest[len(ABSTAIN_MARKER) :]
+        if len(rest) >= size and _MARKER.fullmatch(rest[:size]):
+            after = rest[size:]
             if not final and after in ("", "_"):
                 return None
             blocked = bool(_ALNUM.match(after[:1])) or (

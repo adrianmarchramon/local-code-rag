@@ -31,6 +31,11 @@ TEXTS = (
     "  **INSUFFICIENT_CONTEXT**\nFaltan datos [1].",
     "> _INSUFFICIENT_CONTEXT_ — nothing here.",
     "INSUFFICIENT_CONTEXT_FLAG is a constant [1].",
+    "Insufficient_context: none here.",
+    "**insufficient context** - no.",
+    "INSUFFICIENT CONTEXT",
+    "There is insufficient context here [1].",
+    "INSUFFICIENT  CONTEXT x",
     "INSUFFICIENT_CONTEXTUAL",
     "INSUFFICIENT_CONT",
     "It works [1]. INSUFFICIENT_CONTEXT is not needed.",
@@ -88,6 +93,10 @@ def test_the_marker_becomes_the_notice_and_the_explanation_stays() -> None:
     assert _whole("**INSUFFICIENT_CONTEXT**\nWhy.") == f"{ABSTAIN_NOTICE}\nWhy."
     assert _whole("INSUFFICIENT_CONTEXT") == ABSTAIN_NOTICE
     assert _whole("Answer [1]. INSUFFICIENT_CONTEXT") == "Answer [1]. INSUFFICIENT_CONTEXT"
+    # Candidate 2: any case, "_" or a space between the words (the verdict's rule).
+    assert _whole("Insufficient_context: none.") == f"{ABSTAIN_NOTICE} none."
+    assert _whole("INSUFFICIENT CONTEXT\nWhy.") == f"{ABSTAIN_NOTICE}\nWhy."
+    assert _whole("There is insufficient context [1].") == "There is insufficient context [1]."
 
 
 def test_images_are_neutralized_outside_fenced_code_only() -> None:

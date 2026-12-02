@@ -39,7 +39,13 @@ PYTHON_LABELS: Final = frozenset({"python", "py", "python3"})
 MARKER_ADORNMENTS: Final = r"\s#>*_`~\-"
 # Not followed by a letter or digit, nor by "_" + letter or digit (INSUFFICIENT_CONTEXT_FLAG).
 MARKER_END: Final = r"(?![A-Za-z0-9]|_[A-Za-z0-9])"
-_LEADING_MARKER: Final = re.compile(rf"\A[{MARKER_ADORNMENTS}]*{ABSTAIN_MARKER}{MARKER_END}")
+# The leading marker is tolerant (candidate 2, owner's decision): any letter case, and "_" or a
+# space between the words. The misplaced-marker check below stays strict, so the words
+# "insufficient context" in a sentence are never a warning.
+MARKER_PATTERN: Final = r"INSUFFICIENT[_ ]CONTEXT"
+_LEADING_MARKER: Final = re.compile(
+    rf"\A[{MARKER_ADORNMENTS}]*{MARKER_PATTERN}{MARKER_END}", re.IGNORECASE
+)
 _CITATION: Final = re.compile(r"\[(\d{1,4}(?:\s*,\s*\d{1,4})*)\]")
 # Any indentation (fences inside nested list items count as code here).
 _FENCE_OPEN: Final = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
