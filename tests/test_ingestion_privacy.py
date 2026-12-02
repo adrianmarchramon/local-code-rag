@@ -85,6 +85,12 @@ IMPORTS_UNDER_GUARD: tuple[str, ...] = (
     "src.generation.llm",
     "src.generation.prompt",
     "src.generation.verdict",
+    # Phase 5 Steps 6-8 (appended): orchestration, presentation, CLI and the questions.
+    "src.generation.render",
+    "src.generation.answer",
+    "src.generation.cli",
+    "src.evaluation.generation_golden",
+    "src.evaluation.generation",
 )
 
 _CHILD = textwrap.dedent(

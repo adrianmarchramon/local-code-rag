@@ -381,6 +381,8 @@ def test_the_generation_stack_sets_no_llamaindex_default_or_global_handler() -> 
         "import logging, llama_index.core as core\n"
         "from llama_index.core import Settings\n"
         "import src.generation.llm, src.generation.prompt, src.generation.verdict\n"
+        "import src.generation.answer, src.generation.render, src.generation.cli\n"
+        "import src.evaluation.generation_golden, src.evaluation.generation\n"
         "print(type(Settings._llm).__name__, type(Settings._embed_model).__name__,\n"
         "      core.global_handler is None, len(logging.getLogger().handlers))\n"
     )

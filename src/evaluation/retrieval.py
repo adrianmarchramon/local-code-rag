@@ -163,6 +163,16 @@ def catalog_from_nodes(nodes: Sequence[BaseNode]) -> dict[str, FileCatalog]:
     return {path: FileCatalog(lines[path], tuple(spans[path])) for path in sorted(lines)}
 
 
+def is_placeholder(text: str) -> bool:
+    """Whether ``text`` is a whole-text template marker, never a real question (Phase 5 too)."""
+    return _PLACEHOLDER_RE.fullmatch(text) is not None
+
+
+def is_valid_id(value: object) -> bool:
+    """Whether ``value`` is a golden query ID (the pattern every golden file shares)."""
+    return isinstance(value, str) and _ID_RE.fullmatch(value) is not None
+
+
 def _where(position: int, raw: object) -> str:
     if isinstance(raw, dict) and isinstance(raw.get("id"), str) and _ID_RE.fullmatch(raw["id"]):
         return f"query {raw['id']!r}"
