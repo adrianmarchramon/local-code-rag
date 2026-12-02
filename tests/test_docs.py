@@ -48,6 +48,7 @@ REQUIRED_H2 = (
     "## 15. Phase 4 — Retrieval (Steps 1\u20134)",  # \u2013: en dash
     "## 16. Phase 4 — Retrieval (Steps 5\u20137 and closure)",  # \u2013: en dash
     "## 17. Phase 5 — Grounded local generation (Steps 1\u20135)",  # \u2013: en dash
+    "## 18. Phase 5 — Pipeline, CLI and the key test (Steps 6\u20138)",  # \u2013: en dash
 )
 USER_PATH = re.compile(r"/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\", re.IGNORECASE)
 
@@ -263,7 +264,7 @@ def test_the_appendix_rows_r7_to_r11_live_in_the_appendix_only() -> None:
     appendix = lines.index("## Appendix: Evidence and reproduction")
 
     for prefix in (
-        "| R7 | `make retrieve",
+        "| R7 | `printf '%s\\n' '<question>' \\| make retrieve",  # stdin since Phase 5
         "| R8 | `make ablation`",
         "| R9 | `make freeze-retrieval`",
         "| R10 | `make test-integration` |",
@@ -282,3 +283,26 @@ def test_the_appendix_rows_r7_to_r11_live_in_the_appendix_only() -> None:
     assert header == "| # | Risk | Evidence | Recommendation |"
     assert [row.split(" | ")[0] for row in rows] == [f"| R{n}" for n in range(1, 14)]
     assert all(row.count("|") == header.count("|") for row in rows)
+
+
+def test_document_names_the_phase5_steps6_8_targets_exit_and_records() -> None:
+    """Section 18 must follow the code: the new targets, exit 130 and the evaluation records."""
+    from src.generation import cli
+
+    text = "\n".join(_doc_lines())
+
+    assert f"| {cli.INTERRUPTED} | `INTERRUPTED` |" in text
+    for name in (
+        "`make ask`",
+        "`make generation-check`",
+        "`make eval-generation",
+        "`make freeze-generation`",
+        "`make key-test-generation",
+        "`eval/generation_golden.json`",
+        "`eval/generation_frozen.json`",
+        "`eval/generation_verdict.json`",
+        "`--show-prompt`",
+        "`--review-dir`",
+        "`answer_question(",
+    ):
+        assert name in text, name

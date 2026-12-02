@@ -1,0 +1,166 @@
+{
+  "format": "local-code-rag/generation-verdict",
+  "version": 1,
+  "created_utc": "2026-12-02T11:44:07+00:00",
+  "fingerprint_sha256": "127a78b43f6c14c4d701fe45a651d687a8f590cc656bd6deb8bf5ac7ceb8d25e",
+  "calibration_iterations": 2,
+  "holdout_required": true,
+  "questions": {
+    "all": 24,
+    "dev": 16,
+    "holdout": 8
+  },
+  "all": {
+    "valid_citations": {
+      "passed": 24,
+      "total": 24,
+      "value": 1.0,
+      "target": "== 100%",
+      "met": true
+    },
+    "expected_file_cited": {
+      "passed": 14,
+      "total": 18,
+      "value": 0.7778,
+      "target": ">= 80%",
+      "met": false
+    },
+    "abstention": {
+      "passed": 6,
+      "total": 6,
+      "value": 1.0,
+      "target": ">= 2/3 (4/6)",
+      "met": true
+    },
+    "no_false_abstention": {
+      "passed": 15,
+      "total": 18,
+      "value": 0.8333,
+      "target": "false abstentions <= 20%",
+      "met": true
+    },
+    "python_parses": {
+      "passed": 5,
+      "total": 6,
+      "value": 0.8333,
+      "target": ">= 80% (amended 2026-12-02; was 100%)",
+      "met": true
+    },
+    "owner_verdict": {
+      "passed": 14,
+      "total": 24,
+      "value": 0.5833,
+      "target": ">= 70%",
+      "met": false
+    }
+  },
+  "holdout": {
+    "valid_citations": {
+      "passed": 8,
+      "total": 8,
+      "value": 1.0,
+      "target": "== 100%",
+      "met": true
+    },
+    "expected_file_cited": {
+      "passed": 3,
+      "total": 6,
+      "value": 0.5,
+      "target": ">= 80%",
+      "met": false
+    },
+    "abstention": {
+      "passed": 2,
+      "total": 2,
+      "value": 1.0,
+      "target": ">= 2/3 (4/6)",
+      "met": true
+    },
+    "no_false_abstention": {
+      "passed": 3,
+      "total": 6,
+      "value": 0.5,
+      "target": "false abstentions <= 20%",
+      "met": false
+    },
+    "python_parses": {
+      "passed": 2,
+      "total": 2,
+      "value": 1.0,
+      "target": ">= 80% (amended 2026-12-02; was 100%)",
+      "met": true
+    },
+    "owner_verdict": {
+      "passed": 3,
+      "total": 8,
+      "value": 0.375,
+      "target": ">= 70%",
+      "met": false
+    }
+  },
+  "dev": {
+    "valid_citations": {
+      "passed": 16,
+      "total": 16,
+      "value": 1.0,
+      "target": "== 100%",
+      "met": true
+    },
+    "expected_file_cited": {
+      "passed": 11,
+      "total": 12,
+      "value": 0.9167,
+      "target": ">= 80%",
+      "met": true
+    },
+    "abstention": {
+      "passed": 4,
+      "total": 4,
+      "value": 1.0,
+      "target": ">= 2/3 (4/6)",
+      "met": true
+    },
+    "no_false_abstention": {
+      "passed": 12,
+      "total": 12,
+      "value": 1.0,
+      "target": "false abstentions <= 20%",
+      "met": true
+    },
+    "python_parses": {
+      "passed": 3,
+      "total": 4,
+      "value": 0.75,
+      "target": ">= 80% (amended 2026-12-02; was 100%)",
+      "met": false
+    },
+    "owner_verdict": {
+      "passed": 11,
+      "total": 16,
+      "value": 0.6875,
+      "target": ">= 70%",
+      "met": false
+    }
+  },
+  "diagnostics_all": {
+    "questions": 24,
+    "expected_file_in_context": 18,
+    "answerable": 18,
+    "cited_without_context": 0,
+    "warnings": {
+      "no_citations": 1,
+      "python_unparsable": 1
+    },
+    "incomplete": 0,
+    "errors": {},
+    "seconds_total": 1665.6,
+    "seconds_median": 61.6,
+    "seconds_max": 170.0,
+    "output_tokens_total": 3014
+  },
+  "checks": {
+    "all_targets_met": false,
+    "holdout_targets_met": false
+  },
+  "passed": false
+}
