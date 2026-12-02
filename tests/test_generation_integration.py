@@ -162,3 +162,4 @@ def test_code_mode_writes_parsable_python_in_the_snippets_style(
     assert verdict.python.checked >= 1
     assert verdict.python.failed == 0
     assert "fahrenheit_to_kelvin" in str(completion)
+    assert verdict.citations.valid  # calibration 1: a code reply cites its snippet too

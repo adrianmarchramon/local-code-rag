@@ -12,6 +12,7 @@ from llama_index.core.schema import NodeWithScore, TextNode
 from src.errors import ContextBudgetError, GenerationError, InvalidQueryError
 from src.generation.prompt import (
     ABSTAIN_MARKER,
+    REMINDERS,
     SYSTEM_PROMPTS,
     build_prompt,
     fence_for,
@@ -156,10 +157,39 @@ def test_special_tokens_are_neutralized_visibly_and_counted() -> None:
     assert neutralize("a <|x|> b <| y |>") == ("a <¦x¦> b <| y |>", 1)
 
 
-def test_the_question_is_fenced_after_the_data() -> None:
-    prompt = build_prompt("why ```` here?", [node("a", "x = 1")], settings=SETTINGS)
+@pytest.mark.parametrize("mode", list(AnswerMode))
+def test_the_question_is_fenced_after_the_data_and_followed_by_the_reminder(
+    mode: AnswerMode,
+) -> None:
+    prompt = build_prompt("why ```` here?", [node("a", "x = 1")], mode=mode, settings=SETTINGS)
 
-    assert prompt.user.endswith("Question:\n`````\nwhy ```` here?\n`````\n")
+    assert prompt.user.endswith(f"Question:\n`````\nwhy ```` here?\n`````\n\n{REMINDERS[mode]}\n")
+    assert REMINDERS[mode].startswith("Reminder: ")
+    assert ("Assumptions" in REMINDERS[mode]) is (mode is AnswerMode.CODE)
+    # The code reminder does not repeat the abstention clause (calibration 1).
+    assert (ABSTAIN_MARKER in REMINDERS[mode]) is (mode is AnswerMode.EXPLAIN)
+
+
+def test_the_rules_ask_for_a_sources_line_the_language_and_assumptions() -> None:
+    explain, code = SYSTEM_PROMPTS[AnswerMode.EXPLAIN], SYSTEM_PROMPTS[AnswerMode.CODE]
+
+    assert "End every reply with one line in this form: Sources: [1], [3]" in explain
+    assert "a question in Spanish gets a reply in Spanish" in explain
+    assert "explain in one or two sentences what is missing" in explain
+    assert "Assumptions:" in code
+    assert "Assumptions" not in explain
+    # Calibration 1 (dev): the order of a code reply, and nothing but code inside a fence.
+    assert "first one short sentence that cites, as [n]" in code
+    assert "written on its own line; then, starting on the next line, the code" in code
+    # Calibration 2 (dev): the fence closed before any other text; fixed lines in English.
+    assert "close it with ``` on its own line before you write anything that is not code" in code
+    assert "Assumptions and Sources lines in English, with exactly those words" in code
+    assert "Close the code fence before any other text" in REMINDERS[AnswerMode.CODE]
+    assert "in English" not in REMINDERS[AnswerMode.EXPLAIN]  # explain mode is unchanged
+    assert (
+        "one short sentence with [n] on its own line before the code fence"
+        in (REMINDERS[AnswerMode.CODE])
+    )
 
 
 def test_the_budget_takes_whole_snippets_in_rank_order_and_skips_what_does_not_fit() -> None:
