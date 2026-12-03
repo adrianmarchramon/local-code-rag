@@ -1,0 +1,186 @@
+{
+  "format": "local-code-rag/generation-verdict",
+  "version": 1,
+  "created_utc": "2026-12-03T05:45:43+00:00",
+  "fingerprint_sha256": "8428bafe17b28f273da4340d4c3f9ad3f5fb206a12484f355f1e0f7393cce566",
+  "calibration_iterations": 1,
+  "holdout_required": true,
+  "questions": {
+    "all": 36,
+    "dev": 24,
+    "holdout": 12
+  },
+  "all": {
+    "valid_citations": {
+      "passed": 36,
+      "total": 36,
+      "value": 1.0,
+      "target": "== 100%",
+      "met": true
+    },
+    "expected_file_cited": {
+      "passed": 25,
+      "total": 27,
+      "value": 0.9259,
+      "target": ">= 80%",
+      "met": true
+    },
+    "abstention": {
+      "passed": 9,
+      "total": 9,
+      "value": 1.0,
+      "target": ">= 2/3 (4/6)",
+      "met": true
+    },
+    "no_false_abstention": {
+      "passed": 25,
+      "total": 27,
+      "value": 0.9259,
+      "target": "false abstentions <= 20%",
+      "met": true
+    },
+    "python_parses": {
+      "passed": 8,
+      "total": 9,
+      "value": 0.8889,
+      "target": ">= 80% (amended 2026-12-02; was 100%)",
+      "met": true
+    },
+    "owner_verdict": {
+      "passed": 23,
+      "total": 27,
+      "value": 0.8519,
+      "target": ">= 70% of explain, identifier, no_answer (amended 2026-12-03)",
+      "met": true
+    },
+    "owner_verdict_code": {
+      "passed": 1,
+      "total": 9,
+      "value": 0.1111,
+      "target": "reported apart, no target: code mode is experimental (amended 2026-12-03)",
+      "met": null
+    }
+  },
+  "holdout": {
+    "valid_citations": {
+      "passed": 12,
+      "total": 12,
+      "value": 1.0,
+      "target": "== 100%",
+      "met": true
+    },
+    "expected_file_cited": {
+      "passed": 8,
+      "total": 9,
+      "value": 0.8889,
+      "target": ">= 80%",
+      "met": true
+    },
+    "abstention": {
+      "passed": 3,
+      "total": 3,
+      "value": 1.0,
+      "target": ">= 2/3 (4/6)",
+      "met": true
+    },
+    "no_false_abstention": {
+      "passed": 8,
+      "total": 9,
+      "value": 0.8889,
+      "target": "false abstentions <= 20%",
+      "met": true
+    },
+    "python_parses": {
+      "passed": 3,
+      "total": 3,
+      "value": 1.0,
+      "target": ">= 80% (amended 2026-12-02; was 100%)",
+      "met": true
+    },
+    "owner_verdict": {
+      "passed": 7,
+      "total": 9,
+      "value": 0.7778,
+      "target": ">= 70% of explain, identifier, no_answer (amended 2026-12-03)",
+      "met": true
+    },
+    "owner_verdict_code": {
+      "passed": 0,
+      "total": 3,
+      "value": 0.0,
+      "target": "reported apart, no target: code mode is experimental (amended 2026-12-03)",
+      "met": null
+    }
+  },
+  "dev": {
+    "valid_citations": {
+      "passed": 24,
+      "total": 24,
+      "value": 1.0,
+      "target": "== 100%",
+      "met": true
+    },
+    "expected_file_cited": {
+      "passed": 17,
+      "total": 18,
+      "value": 0.9444,
+      "target": ">= 80%",
+      "met": true
+    },
+    "abstention": {
+      "passed": 6,
+      "total": 6,
+      "value": 1.0,
+      "target": ">= 2/3 (4/6)",
+      "met": true
+    },
+    "no_false_abstention": {
+      "passed": 17,
+      "total": 18,
+      "value": 0.9444,
+      "target": "false abstentions <= 20%",
+      "met": true
+    },
+    "python_parses": {
+      "passed": 5,
+      "total": 6,
+      "value": 0.8333,
+      "target": ">= 80% (amended 2026-12-02; was 100%)",
+      "met": true
+    },
+    "owner_verdict": {
+      "passed": 16,
+      "total": 18,
+      "value": 0.8889,
+      "target": ">= 70% of explain, identifier, no_answer (amended 2026-12-03)",
+      "met": true
+    },
+    "owner_verdict_code": {
+      "passed": 1,
+      "total": 6,
+      "value": 0.1667,
+      "target": "reported apart, no target: code mode is experimental (amended 2026-12-03)",
+      "met": null
+    }
+  },
+  "diagnostics_all": {
+    "questions": 36,
+    "expected_file_in_context": 26,
+    "answerable": 27,
+    "cited_without_context": 0,
+    "warnings": {
+      "python_unparsable": 1
+    },
+    "incomplete": 0,
+    "errors": {},
+    "seconds_total": 4324.4,
+    "seconds_median": 116.8,
+    "seconds_max": 218.5,
+    "output_tokens_total": 5503
+  },
+  "checks": {
+    "all_targets_met": true,
+    "holdout_targets_met": true
+  },
+  "passed": true
+}
