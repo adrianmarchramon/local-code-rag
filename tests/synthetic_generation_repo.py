@@ -11,7 +11,7 @@ Not a test module (pytest does not collect it).
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -77,14 +77,20 @@ class IndexedRepo:
 
 
 def index_repo(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, head: str | None = None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    head: str | None = None,
+    files: Mapping[str, str | bytes] | None = None,
 ) -> Iterator[IndexedRepo]:
     """Write, index and load the repository (a generator for a pytest fixture); ``head``
     writes a detached ``.git/HEAD`` first, so the index records that commit."""
     root = tmp_path / "repo"
-    for relative, text in FILES.items():
+    for relative, text in (FILES if files is None else files).items():
         (root / relative).parent.mkdir(parents=True, exist_ok=True)
-        (root / relative).write_text(text, encoding="utf-8")
+        if isinstance(text, bytes):
+            (root / relative).write_bytes(text)  # raw bytes: line endings, BOM (Phase 6, B6)
+        else:
+            (root / relative).write_text(text, encoding="utf-8")
     if head is not None:
         (root / ".git").mkdir()
         (root / ".git" / "HEAD").write_text(head + "\n", encoding="ascii")

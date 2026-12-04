@@ -63,7 +63,10 @@ def test_an_answer_shows_its_text_and_its_structured_sources(fake_api: Any) -> N
     assert SENTINEL in _values(app.text)  # the question, as plain text
     assert SENTINEL not in " ".join(_values(app.markdown))  # never as Markdown
     assert "It adds 273.15 [1]." in _values(app.markdown)
-    assert [e.label for e in app.expander] == ["Sources (1 snippets)"]
+    assert [e.label for e in app.expander] == ["What the model saw: 1 snippet, 1 cited"]
+    assert any(
+        c.startswith("Listed: every snippet the model was shown.") for c in _values(app.caption)
+    )
     assert any(v.startswith("[1] cited") for v in _values(app.text))
     assert _values(app.warning) == []
 

@@ -47,7 +47,8 @@ def _show_assistant(entry: dict[str, Any]) -> None:
     if result is not None:
         for text in render.warning_texts(result):
             st.caption(text)
-        with st.expander(f"Sources ({len(result.sources)} snippets)"):
+        with st.expander(render.sources_title(result.sources)):
+            st.caption(render.CITED_NOTE)
             for line in render.source_lines(result.sources):
                 st.text(line)
 
@@ -133,10 +134,13 @@ def main() -> None:
         if st.button("Clear the conversation"):
             messages.clear()
             st.rerun()
-    for message in messages:
+    for index, message in enumerate(messages):
         with st.chat_message(message["role"]):
             if message["role"] == "user":
                 st.text(message["text"])
+                answered = index + 1 < len(messages) and messages[index + 1]["role"] != "user"
+                if not answered:  # a re-run stopped its answer: the stream was closed
+                    st.caption(render.INTERRUPTED)
             else:
                 _show_assistant(message)
     question = st.chat_input("Ask about the indexed code", max_chars=info.max_question_chars)

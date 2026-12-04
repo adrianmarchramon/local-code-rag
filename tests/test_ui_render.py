@@ -99,3 +99,35 @@ def test_progress_and_status_texts() -> None:
     assert progress_text("retrieving", 0, 0).startswith("Searching")
     assert progress_text("generating", 75.2, 0).endswith("(75 s).")
     assert status_lines("m", "vector", "abcd1234", 5, False)[2].endswith("OUT OF DATE)")
+
+
+def test_a_snippet_without_a_symbol_shows_a_fixed_label_never_none_or_blank() -> None:
+    (line,) = source_lines([Source(2, "config/app.toml", None, 1, 4, None, False)])
+
+    assert line == "[2] not cited  config/app.toml  (no symbol)  lines 1-4"
+    assert "None" not in line
+    assert "null" not in line
+
+
+def test_the_panel_title_says_seen_and_cited_never_verified() -> None:
+    from chat_render import CITED_NOTE, sources_title
+
+    seen = [Source(1, "a.py", "f", 1, 2, None, False), Source(2, "b.py", None, 3, 4, None, False)]
+    title = sources_title(seen)
+
+    assert title == "What the model saw: 2 snippets, 0 cited"
+    for text in (title, CITED_NOTE):
+        assert not any(
+            w in text.lower() for w in ("verified", "proof", "proves", "source of truth")
+        )
+    assert "does not prove" in CITED_NOTE
+
+
+def test_a_ten_thousand_character_path_and_symbol_stay_inert() -> None:
+    path, symbol = "p/" + "`![x](http://203.0.113.10/a)<img src=x>" * 250, "s" * 10_000
+    (line,) = source_lines([Source(1, path, symbol, 1, 1, None, True)])
+
+    assert "\n" not in line
+    assert line.startswith("[1] cited")
+    assert path in line
+    assert symbol in line

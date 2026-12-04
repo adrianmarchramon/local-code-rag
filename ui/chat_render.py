@@ -62,6 +62,15 @@ ERRORS: Final = {
 UNKNOWN_ERROR: Final = "The assistant could not answer this question."
 UNAVAILABLE: Final = "The API is not reachable. Start it with `make api`."
 CUT_NOTICE: Final = "The connection ended before the answer was complete."
+INTERRUPTED: Final = (
+    "No answer: the page re-ran while it was being written (a setting changed or a button was "
+    "pressed), and the request was cancelled. Ask again to get one."
+)
+NO_SYMBOL: Final = "(no symbol)"
+CITED_NOTE: Final = (
+    "Listed: every snippet the model was shown. Cited: the answer refers to it as [n]. A "
+    "citation points at where to check; it does not prove the statement."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,15 +107,26 @@ def _plain(value: str) -> str:
 
 
 def source_lines(sources: Sequence[Source]) -> list[str]:
-    """One plain-text line per snippet the model saw: [n], cited or not, path, symbol, lines."""
+    """One plain-text line per snippet the model saw: [n], cited or not, path, symbol, lines.
+
+    A snippet without a symbol (module-level code, configuration, prose) shows
+    :data:`NO_SYMBOL`; the retrieval score is never shown (``None`` in the default mode).
+    """
     lines = []
     for s in sources:
         mark = "cited" if s.cited else "not cited"
-        symbol = f"  {_plain(s.symbol)}" if s.symbol else ""
+        symbol = _plain(s.symbol) if s.symbol else NO_SYMBOL
         lines.append(
-            f"[{s.n}] {mark:<9}  {_plain(s.file_path)}{symbol}  lines {s.start_line}-{s.end_line}"
+            f"[{s.n}] {mark:<9}  {_plain(s.file_path)}  {symbol}  lines {s.start_line}-{s.end_line}"
         )
     return lines
+
+
+def sources_title(sources: Sequence[Source]) -> str:
+    """The panel's title: what the model saw and what the answer cites, never "verified"."""
+    cited = sum(1 for s in sources if s.cited)
+    noun = "snippet" if len(sources) == 1 else "snippets"
+    return f"What the model saw: {len(sources)} {noun}, {cited} cited"
 
 
 def progress_text(stage: str, elapsed_s: float, position: int) -> str:
