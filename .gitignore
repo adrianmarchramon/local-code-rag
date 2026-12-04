@@ -43,3 +43,6 @@ data/models/
 # --- example is versioned ---
 eval/generation_golden*.json
 !eval/generation_golden*.example.json
+
+# --- Phase 6: the Swagger UI files of /docs, provisioned by `make provision-docs-ui` ---
+data/docs-ui/

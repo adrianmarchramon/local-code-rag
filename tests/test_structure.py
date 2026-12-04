@@ -64,6 +64,8 @@ SCAFFOLDED_MODULES: tuple[str, ...] = (
     "src.api.service",
     "src.api.streaming",
     "src.api.__main__",
+    # Phase 6 (Step 6-7 and closure, appended): the self-hosted /docs
+    "src.api.docs_ui",
 )
 
 

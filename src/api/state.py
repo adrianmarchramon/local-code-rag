@@ -24,6 +24,7 @@ from src.api.settings import ApiSettings
 if TYPE_CHECKING:
     from llama_index.core.schema import BaseNode
 
+    from src.api.docs_ui import DocsAssets
     from src.generation.types import LocalLLM
     from src.indexing.loading import LoadResult
     from src.network_guard import NetworkGuard
@@ -70,6 +71,7 @@ class AppState:
     index_token: str | None = None
     degraded: bool = False
     violations_seen: int = 0
+    docs: DocsAssets | None = None  # verified at start-up; None: /docs is 404
 
     def mark_degraded(self, reason: str) -> None:
         """Refuse every later answer until a restart (14 or 37; see the module docstring)."""

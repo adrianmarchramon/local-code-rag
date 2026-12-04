@@ -243,6 +243,15 @@ check-fingerprint: ## Compare the current generation fingerprint with $(FROZEN_V
 api: ## Serve the API on 127.0.0.1:8000 (needs Ollama; loads the verified index once; Ctrl+C stops)
 	@$(UV_RUN) python -m src.api $(API_FLAGS)
 
+# --- /docs (Phase 6, DoD 3) ---------------------------------------------------------------------
+# PROVISIONING, uses the network once (cdn.jsdelivr.net only): the Swagger UI files pinned in
+# config/docs_ui.json, into data/docs-ui/<version>/ (git-ignored), size and sha256 verified.
+# The API verifies them again at every start-up; without them /docs is 404 (never a CDN).
+# PROVISION_DOCS_FLAGS=--check verifies offline.
+.PHONY: provision-docs-ui
+provision-docs-ui: ## PROVISIONING, uses the network once (cdn.jsdelivr.net): pinned Swagger UI files for /docs
+	umask 022 && $(UV_RUN) python -m scripts.provision_docs_ui $(PROVISION_DOCS_FLAGS)
+
 # --- Chat UI (Phase 6, Step 5) ------------------------------------------------------------------
 # Streamlit on 127.0.0.1:8501 with the hardened settings of .streamlit/config.toml, repeated as
 # STREAMLIT_* variables so the UI never starts without them. The UI talks to the API at API_URL

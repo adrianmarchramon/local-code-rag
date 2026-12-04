@@ -119,6 +119,8 @@ def make_app(
         guard=lambda: NetworkGuard(),
         repo=indexed.root,
         rules=indexed.rules,
+        # hermetic: never the provisioned data/docs-ui (tests pass fake assets explicitly)
+        docs_root=indexed.root.parent / "docs-ui-absent",
     )
     return create_app(settings, deps=replace(deps, **overrides))
 

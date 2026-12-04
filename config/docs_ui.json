@@ -1,0 +1,26 @@
+{
+  "format": "local-code-rag/docs-ui-lock",
+  "version": 1,
+  "package": "swagger-ui-dist",
+  "package_version": "5.35.1",
+  "published_utc": "2026-11-19",
+  "license": "Apache-2.0",
+  "sources": "release date from the npm registry; size and sha256 per file from the jsDelivr data API (2026-12-04T10:56:31Z); both checked again after the download",
+  "host": "cdn.jsdelivr.net",
+  "files": [
+    {
+      "name": "swagger-ui-bundle.js",
+      "url": "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.35.1/swagger-ui-bundle.js",
+      "size": 1732839,
+      "sha256": "d0e0bee93732408c91fbad05cb0c2812e9ad37e94d12799c5503a9fe7afa2b82",
+      "content_type": "text/javascript; charset=utf-8"
+    },
+    {
+      "name": "swagger-ui.css",
+      "url": "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.35.1/swagger-ui.css",
+      "size": 187956,
+      "sha256": "5ed08757e53da3e026d6cbecc61fe5d43585c9560b302d534ad56692519a273d",
+      "content_type": "text/css; charset=utf-8"
+    }
+  ]
+}

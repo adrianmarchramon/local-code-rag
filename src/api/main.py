@@ -20,9 +20,11 @@ Routes:
   optional local token (``X-Index-Token``, compared in constant time); never waits (409);
   builds and loads first, swaps the resources at the end, then closes the old generation.
 
-``/docs`` and ``/redoc`` are off in this turn (their CDN would make the browser call a third
-party); ``/openapi.json`` stays. Errors are fixed JSON bodies (:mod:`src.api.errors`); the
-middleware is :mod:`src.api.middleware`.
+FastAPI's own ``/docs`` and ``/redoc`` are off (their CDN would make the browser call a third
+party): ``/docs`` is this project's self-hosted Swagger UI (:mod:`src.api.docs_ui`), verified at
+every start-up, 404 when its files are missing; ReDoc stays off; ``/openapi.json`` stays.
+Errors are fixed JSON bodies (:mod:`src.api.errors`); the middleware is
+:mod:`src.api.middleware`.
 """
 
 from __future__ import annotations
@@ -45,6 +47,12 @@ from fastapi.telemetry import TelemetryConfig
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import JSONResponse
 
+from src.api.docs_ui import (
+    DEFAULT_ASSETS_ROOT,
+    DEFAULT_LOCK,
+    install_docs,
+    load_configured_assets,
+)
 from src.api.errors import ApiError, ErrorInfo, error_for, error_for_exit
 from src.api.gate import HeavyGate
 from src.api.middleware import AccessLog, BodyLimit, HostCheck, OriginCheck, error_response
@@ -93,6 +101,8 @@ class Deps:
     configure: Callable[[], None] | None = None  # default: configure_local_models
     repo: Path | None = None  # default: REPO_PATH
     rules: Path | None = None  # default: INGEST_IGNORE_FILE
+    docs_lock: Path = DEFAULT_LOCK  # the pinned Swagger UI files (config/docs_ui.json)
+    docs_root: Path = DEFAULT_ASSETS_ROOT  # where make provision-docs-ui put them
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +113,8 @@ class _Resolved:
     configure: Callable[[], None]
     repo: Path
     rules: Path
+    docs_lock: Path
+    docs_root: Path
 
 
 def _resolve(deps: Deps) -> _Resolved:
@@ -120,6 +132,8 @@ def _resolve(deps: Deps) -> _Resolved:
         configure=deps.configure if deps.configure is not None else configure_local_models,
         repo=repo,
         rules=rules,
+        docs_lock=deps.docs_lock,
+        docs_root=deps.docs_root,
     )
 
 
@@ -176,6 +190,7 @@ def create_app(settings: ApiSettings | None = None, *, deps: Deps | None = None)
                 guard=guard,
                 index_token=token,
                 violations_seen=len(guard.violations),
+                docs=load_configured_assets(resolved.docs_lock, resolved.docs_root),
             )
             app.state.api = state
             logger.info(
@@ -209,6 +224,7 @@ def create_app(settings: ApiSettings | None = None, *, deps: Deps | None = None)
     app.add_middleware(HostCheck, trusted=api_settings.trusted_hosts)
     app.add_middleware(AccessLog)  # the last added is the outermost
     _install_routes(app, resolved)
+    install_docs(app, lambda request: _state(request).docs)
     return app
 
 
