@@ -1,0 +1,32 @@
+# Phase 6: the chat UI is local only. `make ui` also sets every value below as a STREAMLIT_*
+# variable, so the UI never starts without them. Read in Streamlit 1.67's source:
+# * server.address set (not a wildcard): the start-up prints one URL and skips both the
+#   connect() to 8.8.8.8 (local IP) and the request to checkip.amazonaws.com (external IP);
+# * browser.gatherUsageStats = false: no usage statistics from the browser;
+# * server.headless = true and server.showEmailPrompt = false: no browser launch, no prompt,
+#   no ~/.streamlit/credentials.toml;
+# * server.fileWatcherType = "none" and server.runOnSave = false: no file watching.
+# The theme keeps Streamlit's bundled fonts: a font or theme URL would be fetched by the browser.
+
+[server]
+address = "127.0.0.1"
+port = 8501
+headless = true
+showEmailPrompt = false
+fileWatcherType = "none"
+runOnSave = false
+enableCORS = true
+enableXsrfProtection = true
+enableStaticServing = false
+
+[browser]
+gatherUsageStats = false
+serverAddress = "127.0.0.1"
+serverPort = 8501
+
+[client]
+toolbarMode = "minimal"
+showErrorDetails = "type"
+
+[global]
+showWarningOnDirectExecution = true
