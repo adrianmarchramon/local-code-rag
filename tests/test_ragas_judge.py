@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
+from fake_ollama import FakeOllama
 
 from src.errors import (
     ConfigurationError,
@@ -45,6 +46,7 @@ from src.ollama_client import (
     Generation,
     LocalModel,
     ModelInfo,
+    OllamaHttpClient,
     OllamaStreamClient,
     StreamRequest,
     StreamResult,
@@ -314,3 +316,68 @@ def test_the_judge_talks_only_to_the_configured_loopback_ollama() -> None:
     assert judge.config.model == "qwen2.5-coder-7b-rag"
     with pytest.raises(ConfigurationError):
         config.load_settings({"OLLAMA_BASE_URL": "http://203.0.113.9:11434"})
+
+
+# --- against a fake Ollama on loopback (the real clients, no model) --------------------------
+
+
+def _real_clients(base: str) -> tuple[OllamaStreamClient, OllamaHttpClient]:
+    return OllamaStreamClient(base), OllamaHttpClient(base, 10.0)
+
+
+def test_the_judge_end_to_end_against_a_fake_ollama() -> None:
+    with FakeOllama() as fake:
+        stream, client = _real_clients(fake.base_url)
+        judge = LocalJudge(_config(), stream=stream, client=client)
+
+        digest = judge.verify()
+        value = judge.complete_json(f"{SENTINEL} prompt", SCHEMA, _verdict)
+
+    assert digest.startswith("e8af2b09")
+    assert value == 1
+    (call,) = fake.generate_calls()
+    assert call.schema_sent
+    assert call.prompt_chars == len(f"{SENTINEL} prompt")
+
+
+@pytest.mark.parametrize(
+    ("behaviour", "kind"), [("malformed", "invalid_json"), ("schema", "schema"), ("cut", "cut")]
+)
+def test_unusable_fake_answers_are_typed(behaviour: str, kind: str) -> None:
+    with FakeOllama(behaviour=behaviour) as fake:
+        stream, client = _real_clients(fake.base_url)
+        judge = LocalJudge(_config(), stream=stream, client=client)
+
+        with pytest.raises(JudgeOutputError) as caught:
+            judge.complete_json("prompt", SCHEMA, _verdict)
+
+    assert caught.value.kind == kind
+
+
+def test_a_slow_fake_hits_the_judge_deadline() -> None:
+    with FakeOllama(behaviour="slow", delay_s=2.0) as fake:
+        stream, client = _real_clients(fake.base_url)
+        judge = LocalJudge(
+            _config(first_token_timeout_s=0.3, total_timeout_s=0.6), stream=stream, client=client
+        )
+
+        with pytest.raises(JudgeTimeoutError):
+            judge.complete_json("prompt", SCHEMA, _verdict)
+
+    assert judge.log.counts()["timeout"] == 1
+
+
+def test_query_embeddings_follow_the_project_recipe() -> None:
+    from src.indexing.embeddings import OllamaEmbeddingAdapter, recipe_for
+
+    with FakeOllama() as fake:
+        embedder = OllamaEmbeddingAdapter(
+            OllamaHttpClient(fake.base_url, 10.0), recipe_for("nomic-embed-text"), retries=0
+        )
+        vector = embedder.get_query_embedding("which function converts units")
+
+    (call,) = [c for c in fake.calls if c.path == "/api/embed"]
+    assert call.inputs == ("search_query: which function converts units",)
+    assert call.truncate is False
+    assert call.model == recipe_for("nomic-embed-text").model
+    assert len(vector) == 768

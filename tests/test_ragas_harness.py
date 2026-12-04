@@ -7,12 +7,16 @@ sentinel that must never reach a log, a record, a repr or the printed output.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import dataclasses
 import io
 import json
 import logging
 import math
 import os
+import socket
+import threading
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 
@@ -59,6 +63,7 @@ from src.generation.answer import Answer, answer_question
 from src.generation.prompt import neutralize
 from src.generation.types import AnswerMode, GenerationSettings, LocalLLM
 from src.logging_config import configure_logging
+from src.network_guard import NetworkGuard
 from src.retrieval.filters import RetrievalFilter
 from src.retrieval.retriever import RetrievalReport, RetrievalSettings, build_retriever
 
@@ -631,3 +636,72 @@ def test_the_cli_refuses_a_bad_variant_before_loading_anything(
 
     assert code == 10
     assert "allow-list" in out.getvalue()
+
+
+# --- network attempts from other threads, and writes outside the run directory ---------------
+
+
+class Leaky:
+    """A metric that tries to reach the network from elsewhere and swallows the failure."""
+
+    name = "faithfulness"
+
+    def __init__(self, how: str) -> None:
+        self.how = how
+
+    def score(self, sample: Sample) -> float:
+        if self.how == "thread":
+
+            def attempt() -> None:
+                with contextlib.suppress(ExternalNetworkAccessError, OSError):
+                    socket.create_connection(("203.0.113.10", 9), timeout=1)
+
+            worker = threading.Thread(target=attempt)
+            worker.start()
+            worker.join()
+        else:
+
+            async def attempt_async() -> None:
+                with contextlib.suppress(ExternalNetworkAccessError, OSError):
+                    await asyncio.open_connection("203.0.113.10", 9)
+
+            asyncio.run(attempt_async())
+        return 0.5
+
+
+@pytest.mark.parametrize("how", ["thread", "asyncio"])
+def test_a_swallowed_attempt_from_another_thread_still_stops_the_run(
+    indexed: IndexedRepo, tmp_path: Path, how: str
+) -> None:
+    run, captured = _captures(indexed, tmp_path)
+    log = JudgeCallLog()
+
+    with NetworkGuard() as inner:  # records and blocks first: the autouse guard is not reached
+        with pytest.raises(ExternalNetworkAccessError, match="recorded by the network guard"):
+            _judging(run, captured, [Leaky(how)], log, violations=lambda: len(inner.violations))
+        assert inner.violations
+    assert not (run / "judge" / "q1.json").exists()  # nothing was saved for that sample
+
+
+def test_the_stages_write_only_inside_the_run_directory(
+    indexed: IndexedRepo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+
+    def files() -> set[Path]:
+        return {
+            p for p in tmp_path.rglob("*")
+            if p.is_file() and "vs" not in p.relative_to(tmp_path).parts
+        }  # fmt: skip
+
+    before = files()
+    run, captured = _captures(indexed, tmp_path)
+    log = JudgeCallLog()
+    _judging(run, captured, [Scorer("faithfulness", log)], log)
+    new = files() - before
+
+    assert new
+    assert all(p.is_relative_to(run) for p in new)
+    assert not any(home.rglob("*"))
