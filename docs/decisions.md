@@ -14,6 +14,7 @@
 | 2026-12-01 | 5: Generation (Steps 1–5) | The local streaming client, the prompt, the verdict and code mode, as components (section 17). |
 | 2026-12-01/02 | 5: Generation (Steps 6–8) | The pipeline, the presentation, the CLI, the tests and the evaluation; Gate 2, two calibrations, the amended Python target and the key test (section 18). Phase 5 stays open: the key test failed (2026-12-02); its holdout is spent. |
 | 2026-12-02/03 | 5: Generation (new candidates) | Golden v2, candidate 2 (partial answers) and candidate 3 (the 14B model), the budget pre-check, the owner's amendment of code mode, one calibration and the key test (section 19). Phase 5 closed: the key test of golden v2 passed (2026-12-03). |
+| 2026-12-03/04 | 6: API and UI (Steps 1–5) | Preparation, then the FastAPI service (loopback, NDJSON `/ask`, opt-in `/index`) and the Streamlit chat, with their tests, a mutation check, a real loopback integration and a network audit (section 20). Steps 6–7 and the closure are planned. |
 
 ## 0. How to read this document
 
@@ -206,6 +207,7 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 | Phase 5 Steps 6–8: no download, installation or documentation read; at run time loopback to Ollama only (integration tests, the audit of 18.6, synthetic reproductions and calibrations); the owner's runs on the corpus happen in the owner's terminal | 2026-12-01/02 | none | Nothing | 5 / Steps 6–8 | [M] |
 | `ollama pull qwen2.5-coder:14b` (run by the owner; 9.0 GB) | 2026-12-02 15:32:34–15:45:54Z | Ollama registry | Pull requests | 5 / candidate 3 (19.3) | [U] |
 | Phase 5 candidates 2–3 and the closure: no other download, installation or documentation read; at run time loopback to Ollama only (synthetic checks, the 14B measurement, the battery of 19.11); the owner's runs on the corpus happen in the owner's terminal | 2026-12-02/03 | none | Nothing | 5 / section 19 | [M] |
+| Phase 6 preparation and Steps 1–5: documentation reads, PyPI resolutions and the `api` and `ui` dependency groups (owner's OKs); every operation, its time and its size in 20.8 | 2026-12-03/04 | fastapi.tiangolo.com, docs.streamlit.io, uvicorn.dev, starlette.dev, pypi.org, files.pythonhosted.org | HTTP GETs and package names and versions; no repository data | 6 / section 20 | [M] |
 
 **3.4 Controls matrix**
 
@@ -2461,6 +2463,146 @@ Diagnostics (no target): an expected file reached the context for 26 of the 27 a
 **19.12 Status**
 
 Phase 5 is closed on 2026-12-03: the six items of 19.10 are ✔, item 4 under the owner's amendment of code mode. The tag `phase-5-complete` is the owner's.
+
+## 20. Phase 6 — API and UI (Steps 1–5)
+
+Steps 1–5 turn the engine into a product: a FastAPI service on loopback that loads the verified index once and serves `answer_question`, one generation at a time, and a Streamlit chat that shows each answer with its sources, status and warnings [D: rag_phase6.md Steps 1–5]. Code:
+- `src/api/`: `settings.py`, `errors.py`, `schemas.py`, `mapping.py`, `state.py`, `gate.py`, `service.py`, `streaming.py`, `middleware.py`, `logs.py`, `main.py` (`create_app`) and `__main__.py` (`make api`);
+- `ui/`: `api_client.py`, `chat_render.py` and `app.py` (`make ui`), with `.streamlit/config.toml`;
+- `src/evaluation/generation.py`: `--check-frozen` (`make check-fingerprint`), additive;
+- tests: `tests/test_api_*.py`, `tests/test_ui_*.py`, `tests/api_support.py`, `tests/ui_support.py`; `tests/test_api_integration.py` is marked `integration`.
+
+**Status:** Steps 1–5 are implemented; Steps 6–7, the self-hosted `/docs`, the owner's key test and A7, and the closure are the next turn's (20.10). Nothing under `src/generation/`, `src/retrieval/` or `eval/` changed: `make check-fingerprint` still gives `8428bafe…`, part by part.
+
+**20.1 Why the API and the UI are separate (Step 1, applied)**
+
+- The API is the only way to the engine: it loads the verified index, the nodes and the model once, and serves the path that Phase 5 judged (`answer_question`). The UI is one client among others: it talks HTTP to `/info` and `/ask` and never imports `src`, so it carries neither the configuration checks nor Chroma or onnxruntime, can live in its own image (Phase 8) and can be replaced by a script or an editor without touching the engine.
+- Across the boundary go the question, the mode, the language and the filters; back come progress events, pieces of the answer already guarded by Phase 5, a final result (text, structured sources, status, warnings) and `/info`'s metadata. Never across: a parameter of the frozen configuration, `raw_text`, a filesystem path of the service or an exception's message.
+- Quality was fixed and measured by Phase 5; the API cannot improve it. What it can do is spoil it silently: open a port to the network, let the browser or a framework talk to a third party, echo a question in an error or a log, or show a cut or unverified answer as reliable. So this phase's defences are about the surface and the presentation.
+
+**20.2 The owner's decisions** [U]
+
+| ID | Decision | When |
+|---|---|---|
+| F6-P1 | `/ask` streams NDJSON: `queued` (position), `retrieving`, `generating`, `token`, `heartbeat`, `final` (authoritative) or `error` (in band, with the status it would have had); a stream without `final` is incomplete | 2026-12-03, preparation |
+| F6-P2 | The full contract (`n`, `cited`, status, warnings, `is_complete`, mode, retrieval mode, model digest, omitted; no `raw_text`), `extra="forbid"`, explicit mapping and a drift test; `GET /info` with metadata only; no frozen parameter is accepted | Same |
+| F6-P3 | `/index` only for `REPO_PATH`, off unless `API_ENABLE_INDEX=1`, synchronous, never waiting (409), swap at the end; an optional local token | Same |
+| F6-P4 | Swagger UI self-hosted with pinned files; off in Steps 1–5 (`docs_url=None`), self-hosted in the next turn | Same; this turn's Gate 1 |
+| F6-P5 | One heavy operation at a time; two answers waiting at most (429 + `Retry-After` beyond); `/health` never waits; cancel at the next piece when the client leaves | Same |
+| F6-P6 | Full chat: mode and language selectors, status from `/info`, labels, `Answer.text` as is, sources from `sources`, the independence notice, a clear button; English texts | Same |
+| F6-P7 | Every `ExitCode` has an HTTP status; fixed body `{code, exit_code, message}`; 14 and 37 degrade the service until a restart | Same |
+| F6-P8 | Dependency groups `api` and `ui`; one OK per `uv add` | Same |
+| F6-P9 | Hermetic tests plus one marked integration with the real model on a synthetic repository; the owner runs the key test and A7 | Same |
+| Fingerprint | `--check-frozen` and `make check-fingerprint`: the questions' sha256 is taken from the frozen record, the owner's file is never opened | Same |
+| F6-G1 | The 16 proposed policies and the `ExitCode`→HTTP table approved, with three adjustments: the retriever as D1 says, the launcher's loop `asyncio` and `proxy_headers=False`, `provision-docs-ui` in the next turn | 2026-12-03, Gate 1 |
+| F6-G2 | Two answers waiting plus one running; `/ask` during an index build is 503 `INDEXING`; `is_current()` at admission and again before generating, with no hot reload; `/info` metadata only; the UI's `API_URL` loopback unless `API_ALLOW_NON_LOOPBACK=1`; `make api`/`make ui` with B2/B4 and this section opened now | Same |
+| F6-G3 | `[tool.uv] default-groups = ["dev", "api", "ui"]` | Same |
+| D1 | The pipeline built at start-up is injected (`answer_question(retriever=…)`), with an equivalence test against `retrieve_with_report` | Same |
+| D2 | API tests through `httpx.ASGITransport` and the app's lifespan, plus a raw ASGI driver for streaming and disconnects (no deprecated `TestClient`) | Same |
+| D3 | `ui/` modules import each other by name (`pythonpath` and `mypy_path` include `ui`), as under `streamlit run` | Same |
+| OK #1, #2 | The `api` group; the `ui` group with three transitive packages pinned to releases at least 14 days old (20.4) | 2026-12-03 |
+| B2, B4 | `OriginCheck` kept; the `[n]` legend stays both in the answer's footer and in the collapsed sources panel | 2026-12-04 |
+
+**20.3 Design**
+
+- **Start-up** (`create_app`, nothing at import): `configure_local_models()` → the network guard (entered and left in the event-loop thread, for the whole service) → nodes → `load_index_with_report` (35 if stale) → `build_retriever` → `get_llm()` (12/11), in a single heavy-operation thread. A failed start-up prints `RESULT: FAIL (exit N NAME)` and exits with that code.
+- **Routes:** `/health` and `/info` are async and never wait; `/ask` checks the question (400/422), the degraded flag, the index (503) and admission (429, 503) before the first byte, then streams; `/index` builds first and swaps the resources only after a complete success.
+- **Events** (one JSON object per line): `queued{position}` first and on every change (0: it starts now); `retrieving` and `generating`, observed through thin adapters around the injected retriever and LLM; `token{text}`, whose pieces add up exactly to the final answer; `heartbeat{elapsed_s}` every 10 s of silence; `final{result}` or `error{status, error{code, exit_code, message}}`.
+- **HTTP:** 0→200; 1, 10, 20, 31, 38→500; 2→400; 11, 12, 13, 32–36→503 (11 with `Retry-After`); 14, 37→500 and degraded; 21, 41→422; 30→409 with `Retry-After`; 40→504; 42→502. The API's own codes: 400 `INVALID_REQUEST`/`HOST_NOT_ALLOWED`, 403 `ORIGIN_NOT_ALLOWED`/`INDEX_DISABLED`/`REPO_NOT_ALLOWED`/`INDEX_FORBIDDEN`, 404, 405, 413 `BODY_TOO_LARGE`, 429 `QUEUE_FULL`, 503 `INDEXING`/`DEGRADED`.
+- **Surface:** `Host` must be a trusted name (DNS rebinding); a cross-site `Origin` is refused; the body is read up to 16 KiB with or without `Content-Length`; validation errors never carry the input; FastAPI's native OpenTelemetry is switched off; exception messages are removed from every log record; the access event has the method, the path without query, the status and the duration.
+- **Settings** (`src/api/settings.py`, validated when the app is created, never in `config.Settings`): `API_HOST` (127.0.0.1; another address only with `API_ALLOW_NON_LOOPBACK=1`), `API_PORT` (8000), `API_ENABLE_INDEX`, `API_INDEX_TOKEN_FILE` (mode 0600), `API_TRUSTED_HOSTS`. The UI reads `API_URL` (loopback unless the same opt-in).
+- **Uvicorn** (`server_config`): loop `asyncio` (with `auto` it would pick uvloop, whose name resolution runs in C, out of the guard's reach), `http="h11"`, `ws="none"`, `log_config=None`, `access_log=False`, `proxy_headers=False`, `server_header=False`, no reload, no `.env`.
+- **UI:** an httpx client with `trust_env=False`, `follow_redirects=False`, a 5 s connect and a 60 s read deadline between events; fixed texts keyed by the error code (never the body); labels "Experimental" (code mode), "Unverified" (any warning), "Incomplete" (`is_complete` false, a cut stream or an error after the first piece); an abstention shown as information; `Answer.text` only through `st.markdown(..., unsafe_allow_html=False)`; the question and the sources as plain text; history in the session only. Streamlit runs with `server.address=127.0.0.1`, headless, no e-mail prompt, no usage statistics, no file watcher and no static serving, from `.streamlit/config.toml` and again from `STREAMLIT_*` variables in `make ui`.
+
+**20.4 Dependencies** [M] (each with the owner's OK; every new package at least 14 days old; no locked version moved)
+
+| Group | Added | Size |
+|---|---|---|
+| `api` | `fastapi` 0.165.0, `starlette` 1.10.0; `uvicorn` 0.54.0 was already locked through `chromadb` | 240,046 B of wheels |
+| `ui` | `streamlit` 1.67.0, `pyarrow` 26.0.1, `pandas` 3.1.1, `pydeck` 0.9.3, `altair` 6.3.0, `narwhals` 2.29.0, `watchdog` 7.1.0, `python-multipart` 0.0.34, `itsdangerous` 2.2.0; `httpx` (already locked) declared too | 91,488,388 B of wheels |
+
+The newest `narwhals` (2.30.0), `pandas` (3.1.2) and `watchdog` (7.1.1) were 3, 3 and 12 days old: `[tool.uv] constraint-dependencies` pins the latest releases at least 14 days old. `uv.lock` resolves 152 packages; 11 are new.
+
+**20.5 Measurements** [M], 2026-12-03/04, CPU, `qwen2.5-coder-7b-rag`
+
+| What | Result |
+|---|---|
+| First piece of an answer | 110.9 s of 119.5 s (93%) for a synthetic prompt of 1,684 tokens, uncached: load 9.4 s, prompt evaluation 101.4 s (16.6 tok/s), 40 output tokens in 8.6 s (4.7 tok/s) |
+| Start-up | About 1.4 s: configure 650 ms, nodes 96 ms, index 411 ms, retriever 218 ms, model check 8 ms; process RSS 234 MiB |
+| Memory | 9.8 GiB available, 4.6 GiB with the 7B model resident |
+| `is_current()` | 0.02 ms median, 0.20 ms maximum |
+| Integration (20.6) | Synthetic index 4.5 s; API ready 3.5 s; one answer 117.2 s (answered, 1 citation, no warning); one abstention through the chat 83.6 s |
+| Re-indexing an unchanged repository | A new generation every time, although every embedding is reused (embedded 0): a loaded index is then no longer current. The fingerprint does not include the generation |
+| httpx | With `trust_env=True` a request to 127.0.0.1 or `localhost` goes through `HTTP_PROXY`; with `False` it does not |
+| FastAPI's default 422 | Echoes the input (`input` and `ctx`); `TrustedHostMiddleware` answers 400 to a foreign `Host` |
+| Streamlit 1.67 by default | Listens on every interface; prints a "Network URL" after a `connect()` to 8.8.8.8; headless and without `server.address` it also asks checkip.amazonaws.com (its code; the preparation's "not triggered" was a false negative of the trace summary, under `bwrap --unshare-net`, so nothing left). With `server.address` set: one URL, neither call |
+
+**20.6 Tests, mutation checks and privacy audit** [M]
+
+- `make check`: 2,251 passed (2,042 before this phase): contract and drift, settings, errors, gate, service, stream, privacy, UI client, rendering, `AppTest` and static rules.
+- Mutation check on a throwaway copy, one at a time: removing the `Host` check, the `Origin` check, the body limit, the fixed validation body, `extra="forbid"`, `hide_input_in_errors`, a drift-map row, the queue bound, the cancellation, the admission check of the index, the degradation after 14, the guard check, the swap-after-success, the log scrubber, the telemetry switch, the UI's `trust_env=False`, its loopback check, its experimental and unverified labels, its plain-text sources (twice) and the Streamlit address: 22 of 22 make their test fail; the same tests pass on an unmutated copy (154 passed).
+- A fresh interpreter under the guard imports the API and the UI, creates the app, runs its lifespan and serves `/health`, `/info` and `/ask`: 0 attempts.
+- Integration (2026-12-04, 09:55–10:01 UTC, a synthetic repository, two generations): `make api` and `make ui` under `strace -f -e trace=network`: 0 destinations outside loopback, 0 DNS queries, `bind` on 127.0.0.1 only; `ss`: 127.0.0.1:8765 and 127.0.0.1:8501 only; after 30 s idle the UI answered 200 on `/` and `/_stcore/health`; nothing was written to the temporary `HOME`, `XDG_*` or `HF_HOME`. The test stopped only `strace` at first, which left both servers running until they were stopped with SIGINT (2 s); it now signals the whole process group and checks that the ports are free.
+- Hostile environment: `FASTAPI_OTEL_AUTO_CONFIGURE=true` with an OTLP endpoint, proxies and a `.env` in the working directory change nothing; a non-loopback `API_HOST`, `API_URL` or `OLLAMA_BASE_URL` is refused.
+
+**20.7 Deviations and limitations**
+
+- The prompt's evaluation (about 70–110 s) cannot be cancelled: a client that leaves stops the generation at its first piece; until then the model stays busy.
+- No conversation memory: each question is independent and the page says so.
+- No hot reload: after a rebuild by another process `/ask` answers 503 `INDEX_STALE` until the service restarts.
+- `/docs` is off in Steps 1–5; `/openapi.json` is served. The self-hosted Swagger UI is the next turn's (DoD 3).
+- The `[n] path:lines` legend appears twice: in the answer's footer and in the sources panel (owner's choice, 20.2).
+- The UI's sibling imports under a real `streamlit run` run only when a browser opens a session: covered by Streamlit's `_fix_sys_path` and by `AppTest`, confirmed by the owner's key test.
+- `make api` and `make ui` are created in Steps 1–5, not at the closure, so that the integration and the audit start them the real way.
+- Additive changes to shared files: `--check-frozen` in `src/evaluation/generation.py`, `anyio_backend` in `tests/conftest.py`, the lists of `tests/test_structure.py`, `tests/test_ingestion_privacy.py` and `tests/test_no_external_urls.py`, and `pyproject.toml` (groups, constraints, `pythonpath`, `mypy_path`).
+- Disclosed (preparation): the assistant ran `git ls-remote --help` (help text only, no network), outside its allowed git commands.
+
+**20.8 Network log**
+
+| Operation | When (UTC) | Destination | What left the host |
+|---|---|---|---|
+| Documentation reads (2 FastAPI pages, 1 Streamlit page) | 2026-12-03 21:53:55–21:54:30 | fastapi.tiangolo.com, docs.streamlit.io | HTTP GETs; no repository data |
+| PyPI JSON of `fastapi`, `starlette`, `uvicorn`, `streamlit` | 22:03:54 | pypi.org | Package names |
+| Spike S-A: `uv lock` on throwaway copies, own cache (~46 MB), deleted | 22:04:10–22:04:13 | pypi.org, files.pythonhosted.org | Package names and versions |
+| Spike S-B: isolated install in `/var/tmp` with its own `HOME` and caches (414 MB on disk), deleted; Streamlit probes under `bwrap --unshare-net` | 22:05:36–22:05:48 | Same | Same |
+| Documentation reads (FastAPI events, Uvicorn settings, Starlette responses); www.starlette.io failed in DNS | 22:41:37–22:42:09 | fastapi.tiangolo.com, uvicorn.dev, starlette.dev | HTTP GETs |
+| B0 rehearsal on throwaway copies (45 MB cache, deleted) | 22:48:19–22:48:21 | pypi.org, files.pythonhosted.org | Package names and versions |
+| `uv add --group api fastapi==0.165.0 uvicorn==0.54.0` (OK #1) | 22:48:56–22:48:57 | Same | Same |
+| B4 rehearsals with PyPI JSON of the new packages and of `narwhals`, `pandas`, `watchdog` (caches deleted) | 23:12:43–23:13:18 | Same | Same |
+| `uv add --group ui streamlit==1.67.0 "httpx>=0.28.1"` (OK #2) | 23:14:31–23:14:40 | Same | Same |
+| `uv lock` (metadata for the platform splits of `default-groups`) | 23:15:08 | Same | Same |
+| Everything else: loopback only (Ollama, the API and the UI); real-model runs on synthetic repositories only | 2026-12-03/04 | none | Nothing |
+
+**20.9 Definition of done** (`rag_phase6.md`, with the handoff's duties), at the end of Steps 1–5
+
+| # | Item | Status |
+|---|---|---|
+| 1 | `/index`, `/ask` (and `/health`) with Pydantic schemas | ✔ component (20.3, 20.6) |
+| 2 | Index and nodes loaded once, in the lifespan | ✔ (one load for many requests, tested; 1.4 s start-up) |
+| 3 | `/docs` without the browser asking for anything outside loopback | ⏳ next turn (self-hosted Swagger UI) |
+| 4 | The chat converses with the assistant | ✔ component (`AppTest`; the integration's chat answer) |
+| 5 | Sources (file, symbol, lines) from `sources`, status, warnings, `is_complete`, labels | ✔ component |
+| 6 | The key test in the browser | ⏳ the owner's |
+| 7 | The Phase 5 result still holds; network audit of API, UI and browser | ✔ fingerprint and the API/UI audit (20.6); ⏳ the browser's network tab (A7, the owner's) |
+
+**20.11 Battery at the end of Steps 1–5** [M], 2026-12-04, 10:06–10:20 UTC, with sleep inhibited
+
+| Check | Result |
+|---|---|
+| Corpus | `5c288080…`, clean, before and after |
+| `eval/` | `09803093`, `218fc62d`, `7b172145`, `d6228d97`, `7e1d2fad`, `066decf6`, `221f54e7` unchanged, before and after |
+| `make check-fingerprint` | ✔ every part; `8428bafe…` |
+| `git diff` under `src/generation/`, `src/retrieval/`, `eval/` | Empty |
+| `uv lock --check` | OK (152 packages) |
+| `make check` | 2,253 passed |
+| `make test-corpus` | 18 passed |
+| `make audit-reranker` | OK |
+| `make verify-local` | OK, `blocked_attempts=0` |
+| `make test-integration` | 33 passed, 587 s; the API/UI integration again: one answer 104.1 s (answered, 1 citation), one chat abstention 76.2 s, 0 destinations outside loopback, 0 DNS queries, both servers stopped by SIGINT with their ports free |
+
+**20.10 Next turn**
+
+Steps 6–7: the traceability of the sources in the chat, `make provision-docs-ui` and the self-hosted `/docs`, the owner's A7 (`ss`, `strace` and the browser's network tab) and key test, the closure battery, the Definition of done with evidence, the commits and the tag `phase-6-complete` (the owner's), and the "Handoff Phase 7".
 
 ## Appendix: Evidence and reproduction
 

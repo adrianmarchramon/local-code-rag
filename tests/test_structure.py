@@ -53,6 +53,17 @@ SCAFFOLDED_MODULES: tuple[str, ...] = (
     "src.generation.cli",
     "src.evaluation.generation_golden",
     "src.evaluation.generation",
+    # Phase 6 (Steps 1-5, appended): the API package (src.api.main/schemas were scaffolded)
+    "src.api.settings",
+    "src.api.errors",
+    "src.api.mapping",
+    "src.api.state",
+    "src.api.gate",
+    "src.api.logs",
+    "src.api.middleware",
+    "src.api.service",
+    "src.api.streaming",
+    "src.api.__main__",
 )
 
 

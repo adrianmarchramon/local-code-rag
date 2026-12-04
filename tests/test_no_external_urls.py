@@ -54,6 +54,20 @@ def find_external_urls(source: str, filename: str) -> list[str]:
     return findings
 
 
+def test_ui_has_no_non_loopback_urls() -> None:
+    """Phase 6: the chat UI talks to the local API only."""
+    sources = sorted((SRC_DIR.parent / "ui").glob("*.py"))
+    assert sources
+
+    findings = [
+        finding
+        for path in sources
+        for finding in find_external_urls(path.read_text(encoding="utf-8"), str(path))
+    ]
+
+    assert findings == []
+
+
 def test_src_has_no_non_loopback_urls() -> None:
     sources = sorted(SRC_DIR.rglob("*.py"))
     assert sources, f"no Python sources found under {SRC_DIR}"

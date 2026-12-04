@@ -50,6 +50,7 @@ REQUIRED_H2 = (
     "## 17. Phase 5 — Grounded local generation (Steps 1\u20135)",  # \u2013: en dash
     "## 18. Phase 5 — Pipeline, CLI and the key test (Steps 6\u20138)",  # \u2013: en dash
     "## 19. Phase 5 — New candidates and the code-mode amendment",
+    "## 20. Phase 6 — API and UI (Steps 1\u20135)",  # \u2013: en dash
 )
 USER_PATH = re.compile(r"/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\", re.IGNORECASE)
 
@@ -326,3 +327,30 @@ def test_document_names_the_code_mode_amendment_and_the_v2_records() -> None:
         "**19.6 The owner's amendment of code mode**",
     ):
         assert name in text, name
+
+
+def test_document_names_the_phase6_targets_settings_and_modules() -> None:
+    """Section 20 must follow the code: make targets, settings, modules and the event schema."""
+    from src.api import errors, settings
+
+    text = "\n".join(_doc_lines())
+
+    for name in (
+        "`make check-fingerprint`",
+        "`API_HOST`",
+        "`API_PORT`",
+        "`API_URL`",
+        "`API_ENABLE_INDEX`",
+        "`API_INDEX_TOKEN_FILE`",
+        "`API_ALLOW_NON_LOOPBACK=1`",
+        "`.streamlit/config.toml`",
+        "`queued{position}`",
+        "`final{result}`",
+        "`OriginCheck`",
+    ):
+        assert name in text, name
+    for code in errors.OWN_CODES - {"NOT_FOUND", "METHOD_NOT_ALLOWED"}:
+        assert code in text, code
+    assert settings.DEFAULT_API_HOST == "127.0.0.1"
+    assert "make api" in text
+    assert "make ui" in text

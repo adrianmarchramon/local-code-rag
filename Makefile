@@ -219,7 +219,7 @@ ask: ## Answer a question read from stdin, with citations (needs Ollama; minutes
 EVAL_GENERATION_FLAGS ?=
 FREEZE_GENERATION_FLAGS ?=
 KEY_GENERATION_FLAGS ?=
-.PHONY: eval-generation freeze-generation key-test-generation
+.PHONY: eval-generation freeze-generation key-test-generation check-fingerprint
 eval-generation: ## Run the owner's dev generation questions (needs Ollama; private --review-dir; hours)
 	@$(UV_RUN) python -m src.evaluation.generation $(EVAL_GENERATION_FLAGS)
 
@@ -228,6 +228,34 @@ freeze-generation: ## Record the generation fingerprint (owner's Gate 3 OK; neve
 
 key-test-generation: ## Key test: all questions with the frozen fingerprint, then --judge (aggregates)
 	@$(UV_RUN) python -m src.evaluation.generation --split all $(KEY_GENERATION_FLAGS)
+
+# Phase 6: the Phase 5 result holds only while the fingerprint is unchanged. Compared part by
+# part with the frozen record; the questions' sha256 comes from it (the golden file is not read).
+FROZEN_V2 := eval/generation_frozen_v2.json
+check-fingerprint: ## Compare the current generation fingerprint with $(FROZEN_V2) (no question is run)
+	@$(UV_RUN) python -m src.evaluation.generation --check-frozen --frozen $(FROZEN_V2)
+
+# --- API (Phase 6, Steps 1-5) -----------------------------------------------------------------
+# Loopback only (API_HOST 127.0.0.1, API_PORT 8000); the verified index and the model are loaded
+# once at start-up; no reload. Settings are API_* variables; API_FLAGS takes --log-level only.
+# The question travels in the JSON body of POST /ask, never through make or a shell.
+.PHONY: api
+api: ## Serve the API on 127.0.0.1:8000 (needs Ollama; loads the verified index once; Ctrl+C stops)
+	@$(UV_RUN) python -m src.api $(API_FLAGS)
+
+# --- Chat UI (Phase 6, Step 5) ------------------------------------------------------------------
+# Streamlit on 127.0.0.1:8501 with the hardened settings of .streamlit/config.toml, repeated as
+# STREAMLIT_* variables so the UI never starts without them. The UI talks to the API at API_URL
+# (default http://127.0.0.1:8000); run `make api` first. UI_FLAGS passes extra streamlit options.
+UI_ENV := STREAMLIT_SERVER_ADDRESS=127.0.0.1 STREAMLIT_SERVER_PORT=8501 \
+	STREAMLIT_SERVER_HEADLESS=true STREAMLIT_SERVER_SHOW_EMAIL_PROMPT=false \
+	STREAMLIT_SERVER_FILE_WATCHER_TYPE=none STREAMLIT_SERVER_RUN_ON_SAVE=false \
+	STREAMLIT_SERVER_ENABLE_STATIC_SERVING=false STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
+	STREAMLIT_BROWSER_SERVER_ADDRESS=127.0.0.1 STREAMLIT_CLIENT_TOOLBAR_MODE=minimal \
+	STREAMLIT_CLIENT_SHOW_ERROR_DETAILS=type
+.PHONY: ui
+ui: ## Serve the chat UI on 127.0.0.1:8501 (needs `make api`; Ctrl+C stops)
+	@$(UI_ENV) $(UV_RUN) streamlit run ui/app.py $(UI_FLAGS)
 
 # --- Ablation (Phase 4, Step 6) ----------------------------------------------------------------
 # Every mode on the golden v2 *dev* split through the same pipeline retrieve() runs; writes
