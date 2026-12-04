@@ -14,7 +14,8 @@
 | 2026-12-01 | 5: Generation (Steps 1–5) | The local streaming client, the prompt, the verdict and code mode, as components (section 17). |
 | 2026-12-01/02 | 5: Generation (Steps 6–8) | The pipeline, the presentation, the CLI, the tests and the evaluation; Gate 2, two calibrations, the amended Python target and the key test (section 18). Phase 5 stays open: the key test failed (2026-12-02); its holdout is spent. |
 | 2026-12-02/03 | 5: Generation (new candidates) | Golden v2, candidate 2 (partial answers) and candidate 3 (the 14B model), the budget pre-check, the owner's amendment of code mode, one calibration and the key test (section 19). Phase 5 closed: the key test of golden v2 passed (2026-12-03). |
-| 2026-12-03/04 | 6: API and UI (Steps 1–5) | Preparation, then the FastAPI service (loopback, NDJSON `/ask`, opt-in `/index`) and the Streamlit chat, with their tests, a mutation check, a real loopback integration and a network audit (section 20). Steps 6–7 and the closure are planned. |
+| 2026-12-03/04 | 6: API and UI (Steps 1–5) | Preparation, then the FastAPI service (loopback, NDJSON `/ask`, opt-in `/index`) and the Streamlit chat, with their tests, a mutation check, a real loopback integration and a network audit (section 20). |
+| 2026-12-04 | 6: API and UI (Steps 6–7 and closure) | The traceability of the sources, the self-hosted `/docs`, the complete application on a synthetic repository, the owner's A7 and key test (section 20). Phase 6 closed: all seven Definition of Done items ✔ (20.9). |
 
 ## 0. How to read this document
 
@@ -208,6 +209,7 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 | `ollama pull qwen2.5-coder:14b` (run by the owner; 9.0 GB) | 2026-12-02 15:32:34–15:45:54Z | Ollama registry | Pull requests | 5 / candidate 3 (19.3) | [U] |
 | Phase 5 candidates 2–3 and the closure: no other download, installation or documentation read; at run time loopback to Ollama only (synthetic checks, the 14B measurement, the battery of 19.11); the owner's runs on the corpus happen in the owner's terminal | 2026-12-02/03 | none | Nothing | 5 / section 19 | [M] |
 | Phase 6 preparation and Steps 1–5: documentation reads, PyPI resolutions and the `api` and `ui` dependency groups (owner's OKs); every operation, its time and its size in 20.8 | 2026-12-03/04 | fastapi.tiangolo.com, docs.streamlit.io, uvicorn.dev, starlette.dev, pypi.org, files.pythonhosted.org | HTTP GETs and package names and versions; no repository data | 6 / section 20 | [M] |
+| Phase 6 closure: npm and jsDelivr metadata of `swagger-ui-dist`, one Swagger UI documentation read, then `make provision-docs-ui` (OK #3: 1,920,795 B, two files, sha256 verified); at run time loopback only | 2026-12-04 10:56:30–14:14:09Z | registry.npmjs.org, data.jsdelivr.com, swagger.io, cdn.jsdelivr.net | HTTP GETs for a public package's metadata and files; no repository data | 6 / 20.8 | [M] |
 
 **3.4 Controls matrix**
 
@@ -2464,15 +2466,16 @@ Diagnostics (no target): an expected file reached the context for 26 of the 27 a
 
 Phase 5 is closed on 2026-12-03: the six items of 19.10 are ✔, item 4 under the owner's amendment of code mode. The tag `phase-5-complete` is the owner's.
 
-## 20. Phase 6 — API and UI (Steps 1–5)
+## 20. Phase 6 — API and UI
 
 Steps 1–5 turn the engine into a product: a FastAPI service on loopback that loads the verified index once and serves `answer_question`, one generation at a time, and a Streamlit chat that shows each answer with its sources, status and warnings [D: rag_phase6.md Steps 1–5]. Code:
 - `src/api/`: `settings.py`, `errors.py`, `schemas.py`, `mapping.py`, `state.py`, `gate.py`, `service.py`, `streaming.py`, `middleware.py`, `logs.py`, `main.py` (`create_app`) and `__main__.py` (`make api`);
 - `ui/`: `api_client.py`, `chat_render.py` and `app.py` (`make ui`), with `.streamlit/config.toml`;
 - `src/evaluation/generation.py`: `--check-frozen` (`make check-fingerprint`), additive;
-- tests: `tests/test_api_*.py`, `tests/test_ui_*.py`, `tests/api_support.py`, `tests/ui_support.py`; `tests/test_api_integration.py` is marked `integration`.
+- tests: `tests/test_api_*.py`, `tests/test_ui_*.py`, `tests/api_support.py`, `tests/ui_support.py`; `tests/test_api_integration.py` is marked `integration`;
+- closure (Steps 6–7, 20.12–20.17): `src/api/docs_ui.py`, `config/docs_ui.json`, `scripts/provision_docs_ui.py` (`make provision-docs-ui`), `scripts/net_audit.py`; `tests/test_source_chain.py`, `tests/test_source_lines_adversarial.py`, `tests/test_api_docs.py`, `tests/test_provision_docs_ui.py`, `tests/test_ui_session.py`, `tests/test_net_audit.py`.
 
-**Status:** Steps 1–5 are implemented; Steps 6–7, the self-hosted `/docs`, the owner's key test and A7, and the closure are the next turn's (20.10). Nothing under `src/generation/`, `src/retrieval/` or `eval/` changed: `make check-fingerprint` still gives `8428bafe…`, part by part.
+**Status: Phase 6 is closed** (2026-12-04). All seven Definition of Done items are ✔ (20.9); items 3, 6 and 7 with the owner's A7 and key test (20.15). Nothing under `src/generation/`, `src/retrieval/` or `eval/` changed: `make check-fingerprint` still gives `8428bafe…`, part by part, before and after the owner's run.
 
 **20.1 Why the API and the UI are separate (Step 1, applied)**
 
@@ -2502,6 +2505,13 @@ Steps 1–5 turn the engine into a product: a FastAPI service on loopback that l
 | D3 | `ui/` modules import each other by name (`pythonpath` and `mypy_path` include `ui`), as under `streamlit run` | Same |
 | OK #1, #2 | The `api` group; the `ui` group with three transitive packages pinned to releases at least 14 days old (20.4) | 2026-12-03 |
 | B2, B4 | `OriginCheck` kept; the `[n]` legend stays both in the answer's footer and in the collapsed sources panel | 2026-12-04 |
+| Gate 2, CSP | `/docs` with a strict policy (`style-src 'self'`); `'unsafe-inline'` only in `style-src` and only if `/docs` were broken (it was not: 0 CSP errors in the owner's browser) | 2026-12-04 |
+| F6-C1 | `swagger-ui-dist` 5.35.1, only `swagger-ui-bundle.js` and `swagger-ui.css`, into `data/docs-ui/5.35.1/` (git-ignored), with a versioned lock file, fail-closed, no CDN fallback | Same |
+| F6-C2 | The CSP and its companion headers on `/docs` and its files only | Same |
+| F6-C3 | Any fix in this turn only in `src/api/` and `ui/`; a defect in the loader, chunker, nodes, retrieval or generation is reported, not fixed (none found) | Same |
+| F6-C4 | The line numbers of the real corpus are covered by `make test-corpus` (every node's literal slice and lines) | Same |
+| F6-C5 | A7 and the key test in one session of the owner, with the aggregate filter | Same |
+| OK #3, OK B8 | `make provision-docs-ui` from `cdn.jsdelivr.net` only; three real generations (explanation with a citation, abstention, code mode) and one cut on a synthetic repository | Same |
 
 **20.3 Design**
 
@@ -2550,12 +2560,17 @@ The newest `narwhals` (2.30.0), `pandas` (3.1.2) and `watchdog` (7.1.1) were 3, 
 - The prompt's evaluation (about 70–110 s) cannot be cancelled: a client that leaves stops the generation at its first piece; until then the model stays busy.
 - No conversation memory: each question is independent and the page says so.
 - No hot reload: after a rebuild by another process `/ask` answers 503 `INDEX_STALE` until the service restarts.
-- `/docs` is off in Steps 1–5; `/openapi.json` is served. The self-hosted Swagger UI is the next turn's (DoD 3).
+- `/docs` is the self-hosted Swagger UI (20.13); without its provisioned files it is 404, never a CDN. ReDoc stays off.
+- Line numbers count `\n` only (after the BOM is dropped and `\r\n` and a lone `\r` become `\n`): `\x0c` and `U+2028` do not start a line, although Python's `str.splitlines` (and some editors) count them (20.12).
+- A citation `[n]` says where to look, not that the statement is right; the panel says so (20.12).
+- A Streamlit re-run (a setting changed or a button pressed) while an answer is being written stops the script, closes the stream and cancels the request; the question then shows a fixed "No answer" note (20.14).
 - The `[n] path:lines` legend appears twice: in the answer's footer and in the sources panel (owner's choice, 20.2).
-- The UI's sibling imports under a real `streamlit run` run only when a browser opens a session: covered by Streamlit's `_fix_sys_path` and by `AppTest`, confirmed by the owner's key test.
+- The UI's sibling imports under a real `streamlit run` run only when a browser opens a session: covered by Streamlit's `_fix_sys_path` and by `AppTest`, and confirmed by the owner's key test (20.15).
 - `make api` and `make ui` are created in Steps 1–5, not at the closure, so that the integration and the audit start them the real way.
 - Additive changes to shared files: `--check-frozen` in `src/evaluation/generation.py`, `anyio_backend` in `tests/conftest.py`, the lists of `tests/test_structure.py`, `tests/test_ingestion_privacy.py` and `tests/test_no_external_urls.py`, and `pyproject.toml` (groups, constraints, `pythonpath`, `mypy_path`).
 - Disclosed (preparation): the assistant ran `git ls-remote --help` (help text only, no network), outside its allowed git commands.
+- Disclosed (closure): the assistant ran `git -C <corpus> status --porcelain` once without `GIT_OPTIONAL_LOCKS=0`, which may refresh the stat cache of the corpus's `.git/index`; the working tree stayed clean and `HEAD` stayed `5c288080…` (the fingerprint was ✔ before and after).
+- The synthetic integration test (`tests/test_api_integration.py`) keeps `strace -s 256` in its temporary directory (synthetic data only); the owner's A7 uses `-s 0` and only the filter's aggregates leave the terminal.
 
 **20.8 Network log**
 
@@ -2571,19 +2586,22 @@ The newest `narwhals` (2.30.0), `pandas` (3.1.2) and `watchdog` (7.1.1) were 3, 
 | B4 rehearsals with PyPI JSON of the new packages and of `narwhals`, `pandas`, `watchdog` (caches deleted) | 23:12:43–23:13:18 | Same | Same |
 | `uv add --group ui streamlit==1.67.0 "httpx>=0.28.1"` (OK #2) | 23:14:31–23:14:40 | Same | Same |
 | `uv lock` (metadata for the platform splits of `default-groups`) | 23:15:08 | Same | Same |
+| Closure: npm registry document of `swagger-ui-dist` (887,281 B) and the jsDelivr data API (file sizes and hashes of 5.35.1) | 2026-12-04 10:56:30–10:56:31 | registry.npmjs.org, data.jsdelivr.com | Package name and version |
+| Closure: Swagger UI configuration documentation (`validatorUrl`, `queryConfigEnabled`) | 10:57 | swagger.io | HTTP GET of a public page |
+| Closure: `make provision-docs-ui` (OK #3): `swagger-ui-bundle.js` 1,732,839 B and `swagger-ui.css` 187,956 B, sha256 equal to the lock | 14:14:07–14:14:09 | cdn.jsdelivr.net (only host allowed by the guard) | Two HTTPS GETs, a generic User-Agent |
 | Everything else: loopback only (Ollama, the API and the UI); real-model runs on synthetic repositories only | 2026-12-03/04 | none | Nothing |
 
-**20.9 Definition of done** (`rag_phase6.md`, with the handoff's duties), at the end of Steps 1–5
+**20.9 Definition of done** (`rag_phase6.md`, with the handoff's duties), at the closure
 
 | # | Item | Status |
 |---|---|---|
-| 1 | `/index`, `/ask` (and `/health`) with Pydantic schemas | ✔ component (20.3, 20.6) |
-| 2 | Index and nodes loaded once, in the lifespan | ✔ (one load for many requests, tested; 1.4 s start-up) |
-| 3 | `/docs` without the browser asking for anything outside loopback | ⏳ next turn (self-hosted Swagger UI) |
-| 4 | The chat converses with the assistant | ✔ component (`AppTest`; the integration's chat answer) |
-| 5 | Sources (file, symbol, lines) from `sources`, status, warnings, `is_complete`, labels | ✔ component |
-| 6 | The key test in the browser | ⏳ the owner's |
-| 7 | The Phase 5 result still holds; network audit of API, UI and browser | ✔ fingerprint and the API/UI audit (20.6); ⏳ the browser's network tab (A7, the owner's) |
+| 1 | `/index`, `/ask` (and `/health`, `/info`) with Pydantic schemas | ✔ (20.3, 20.6) |
+| 2 | Index and nodes loaded once, in the lifespan | ✔ (one load for many requests, tested; start-up 1.5 s on a synthetic index, 20.14) |
+| 3 | `/docs` available, without the browser asking for anything outside loopback | ✔ self-hosted (20.13); the owner's browser: it renders, "Try it out" on `/health` gives 200, 0 CSP errors, 0 requests outside 127.0.0.1:8000 (20.15) |
+| 4 | The chat converses with the assistant | ✔ `AppTest` (a five-question session) and the owner: three consecutive questions, history in order, fluent (20.14, 20.15) |
+| 5 | Each answer shows its sources (file, symbol, lines) | ✔ the chain, field by field, to the screen (20.12); the owner opened two cited sources in an editor: right file and lines (20.15) |
+| 6 | The key test in the browser | ✔ the owner, 2026-12-04: "PRUEBA CLAVE: sí" (20.15) |
+| 7 | The Phase 5 result still holds; network audit of the API, the UI and the browser | ✔ fingerprint before and after; `strace` of `make api` and `make ui` on the real index: 0 destinations outside loopback, 0 DNS queries; `ss` loopback only; the browser's network tab 0 outside (20.15); closure battery (20.16) |
 
 **20.11 Battery at the end of Steps 1–5** [M], 2026-12-04, 10:06–10:20 UTC, with sleep inhibited
 
@@ -2600,9 +2618,157 @@ The newest `narwhals` (2.30.0), `pandas` (3.1.2) and `watchdog` (7.1.1) were 3, 
 | `make verify-local` | OK, `blocked_attempts=0` |
 | `make test-integration` | 33 passed, 587 s; the API/UI integration again: one answer 104.1 s (answered, 1 citation), one chat abstention 76.2 s, 0 destinations outside loopback, 0 DNS queries, both servers stopped by SIGINT with their ports free |
 
-**20.10 Next turn**
+**20.10 Closing turn** (2026-12-04): Steps 6–7, the self-hosted `/docs`, the owner's A7 and key test, and the closure, in 20.12–20.17.
 
-Steps 6–7: the traceability of the sources in the chat, `make provision-docs-ui` and the self-hosted `/docs`, the owner's A7 (`ss`, `strace` and the browser's network tab) and key test, the closure battery, the Definition of done with evidence, the commits and the tag `phase-6-complete` (the owner's), and the "Handoff Phase 7".
+**20.12 Step 6: the traceability of the sources** [C], [M]
+
+Each source shown in the chat is the snippet the model was given, field by field and in the same order. Nothing on the way re-parses the answer's text to find them.
+
+| Hop | Where | What it carries |
+|---|---|---|
+| File on disk | the repository | bytes |
+| Loader | `src/ingestion/content.py` | text decoded with `utf-8-sig` (the BOM dropped); `\r\n` and a lone `\r` become `\n` |
+| Node | `src/ingestion/nodes.py`, `lines.py`, `documents.py` | the literal slice `document.text[start:end]`; `file_path` POSIX and relative to the repository's root; `start_line` and `end_line` 1-based, inclusive, counted by `\n` |
+| Snippet | `SnippetRef` (`src/generation/types.py`) | `n` (the `[n]` of the prompt), `node_id`, `file_path`, `symbol`, `start_line`, `end_line`, `score` |
+| Verdict | `verdict.build_sources` | the same list, plus `cited` when `[n]` appears in the prose (code blocks and spans are ignored) |
+| API | `mapping.to_source` → `final{result}.sources` | the same fields and order (`score` kept, `raw_text` never) |
+| Screen | `api_client.parse_result` → `chat_render.source_lines` | `[n] cited/not cited  path  symbol  lines s-e`, as plain text |
+
+- **Conventions:**
+  - a path is POSIX and relative to the indexed repository's root;
+  - lines are 1-based and inclusive, as an editor numbers them for LF, CRLF and lone-CR files, with or without a BOM or a final newline;
+  - a file without a symbol shows `(no symbol)`.
+- **An honest panel:**
+  - the expander is titled "What the model saw: N snippets, M cited";
+  - a fixed note says: listed means shown to the model, cited means the answer refers to `[n]`, and a citation points at where to check without proving the statement;
+  - the score is not shown.
+- **Tests:**
+  - `tests/test_source_chain.py` (4): every hop keeps each field in order, from the file on disk through the prompt, the nodes, the verdict, the HTTP stream on a real loopback server and the screen (`AppTest`); an abstention lists what the model saw and cites nothing; a hostile file name stays inert text;
+  - `tests/test_source_lines_adversarial.py` (11): CRLF, a lone `\r`, BOM, no final newline, tabs, non-ASCII names, a long line split into pieces, an empty file, `\x0c` and `U+2028`.
+- **Mutation check** on a throwaway copy, one at a time: `to_response` swapping start and end, the sources reordered, `n` shifted by one, the panel parsed from the answer's text, an absolute `file_path`, a "verified" title and an empty symbol label. 7 of 7 make a test fail. The control run inside the script was malformed (two test paths passed as one argument); run apart, the unmutated copy gives 20 passed.
+- **Real corpus (F6-C4):** `make test-corpus` checks the literal slice and the line numbers of every node; the owner opened two cited sources at their lines: correct (20.15).
+
+**20.13 The self-hosted `/docs` (DoD 3)** [M]
+
+- **Files:**
+  - `swagger-ui-dist` 5.35.1 (Apache-2.0, published 2026-11-19): `swagger-ui-bundle.js` (1,732,839 B, sha256 `d0e0bee9…`) and `swagger-ui.css` (187,956 B, `5ed08757…`);
+  - pinned in `config/docs_ui.json` (versioned);
+  - `make provision-docs-ui` puts them in `data/docs-ui/5.35.1/` (git-ignored, mode 644), and `PROVISION_DOCS_FLAGS=--check` verifies them without the network.
+- **Provisioning:**
+  - one host, HTTPS to `cdn.jsdelivr.net`, enforced by the URL check and by `NetworkGuard`;
+  - `trust_env=False`, no redirect followed, `Accept-Encoding: identity`, the size capped while streaming, sha256 checked, then an atomic `os.replace`;
+  - every download logged with its UTC times and the host only.
+- **Serving:**
+  - the files are read and verified at every start-up and served from memory, so changing them on disk afterwards changes nothing;
+  - the page, the initializer and the favicon are the project's own fixed texts: a PNG built in code, and an initializer with `url: "/openapi.json"`, `validatorUrl: null`, `queryConfigEnabled: false`, `BaseLayout` and only the `apis` preset;
+  - a closed list of four `GET` routes, with no directory mounted;
+  - a missing or altered file makes `/docs` 404 `NOT_FOUND` and logs one fixed warning, `api.docs_unavailable` with a reason, never a path; there is no CDN fallback;
+  - ReDoc and `/docs/oauth2-redirect` are 404.
+- **Headers** on `/docs` and its files:
+  - `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
+  - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
+- **Under the strict policy:**
+  - the bundle contains no `eval`; its `Function(...)` uses are fallbacks behind `globalThis`, `self` or a native `bind`;
+  - its 19 external host names are text (specifications, `validator.swagger.io`): the validator is off and the policy forbids any other origin;
+  - the owner's browser shows 0 CSP errors and 0 requests outside 127.0.0.1:8000.
+- **Tests:** `tests/test_api_docs.py` (12) and `tests/test_provision_docs_ui.py` (9), with fake files and a mock transport.
+- **Runtime rehearsal** (a synthetic index, 2026-12-04 14:43Z):
+  - `/docs` 200, with 4 references, all relative;
+  - each reference 200 with its content type and the policy;
+  - both files equal to their pins;
+  - `/redoc` 404; a foreign `Host` 400; a foreign `Origin` 403;
+  - the start-up logs `api.docs_ready` (4 files).
+
+**20.14 Step 7: the complete application** [M]
+
+| Step 7 asks | Evidence |
+|---|---|
+| Several consecutive questions; the chat keeps the history | `tests/test_ui_session.py`: five questions in one session, the turns in order; the owner: three, in order |
+| Each question is independent | Each `/ask` body carries its own question only (`AppTest`); the page says so |
+| An explanatory question with its citation | Real model, synthetic repository: `answered`, 1 of 5 snippets cited, first words 71.3 s, total 81.4 s |
+| Code generation | `answered`, a fenced block, 1 cited, 69.5 s / 80.9 s; labelled "Experimental" |
+| No answer in the code | `abstained`, 0 cited, 51.1 s / 57.8 s; shown as information |
+| A cut | The client stops reading after the first piece (6.7 s): the server logs `cancelled` and is free 0.2 s later; `/health` 200 |
+| Busy, indexing, clear, no persistence | `AppTest`: 429 and 503 show fixed texts; the clear button empties the session; a new session starts empty; the temporary `HOME` gets 0 files |
+| A re-run during an answer | The question shows the fixed note "No answer: the page re-ran while it was being written…" (`AppTest`) |
+| Expanding the sources to verify the citations | 20.12; the owner's check in 20.15 |
+
+Measurements of the rehearsal (2026-12-04 14:43–14:47 UTC, CPU, `qwen2.5-coder-7b-rag`, synthetic repository of 5 files):
+- index 3.5 s;
+- API ready 1.5 s without `strace`, 1.8 s under `strace -f --seccomp-bpf`;
+- RSS: the API 246 MB, Ollama 6.3 GB;
+- `make api` under `strace`: 1,035 network calls, all loopback (Ollama on 11434 and the API's port), 0 DNS queries, `bind` on 127.0.0.1 only, urllib3's `::1` probe once;
+- `make ui`: 40 calls, the same picture;
+- `ss`: 127.0.0.1 only;
+- both stopped by SIGINT with their ports free.
+
+**20.15 The owner's A7 and key test** [U], 2026-12-04, the real index, one session (F6-C5)
+
+**Procedure** (W2 in the appendix), in the owner's terminals:
+1. `make check-fingerprint`;
+2. `make api` and `make ui`, each under `strace -f -qq -s 0 --seccomp-bpf -e trace=network` into a `mktemp -d` directory;
+3. in the browser, the owner's own questions and `/docs`;
+4. `scripts/net_audit.py ss`;
+5. Ctrl+C;
+6. `scripts/net_audit.py strace` on both logs;
+7. the directory deleted, then `make check-fingerprint` again.
+
+Only aggregates left the owner's terminal: no question, no answer, no raw `strace`.
+
+| Check | Result |
+|---|---|
+| Fingerprint before / after | OK / OK |
+| Question 1 (explanation) | First words 104.8 s, total 162.8 s; no label; 4 snippets, 1 cited; the cited lines are correct |
+| Question 2 (code mode) | 117.3 s / 164.1 s; "Experimental" shown; 5 snippets, 1 cited |
+| Question 3 | 61.9 s / 87.1 s; no label; 4 snippets, 1 cited |
+| Conversation | History in order: yes; clear: yes; fluent: yes |
+| `/docs` | Renders: yes; "Try it out" on `/health`: 200; CSP errors: 0; requests outside 127.0.0.1:8000: 0 |
+| `ss` | `RESULT: OK (loopback only)`; ports free at the end: yes |
+| `strace` of `make api` | 4,880 network calls; destinations 127.0.0.1:11434 ×10; 84 inbound loopback peers; `bind` 127.0.0.1:8000; 4 Unix sockets; the urllib3 probe once; DNS 0; other destinations none; unusual families none; lines not understood 0; `RESULT: OK (loopback only)` |
+| `strace` of `make ui` | 1,153 calls; destinations 127.0.0.1:8000 ×8; 91 inbound loopback peers; `bind` 127.0.0.1:8501; 10 Unix sockets; DNS 0; other destinations none; unusual families none; lines not understood 0; `RESULT: OK (loopback only)` |
+| **Key test** | **Yes** |
+
+The filter (`scripts/net_audit.py`, `tests/test_net_audit.py`, 16 tests) prints:
+- loopback destinations by address and port;
+- inbound loopback peers as a count;
+- binds;
+- Unix and netlink sockets as counts;
+- urllib3's `::1` probe.
+
+It never prints a buffer, a line or a socket path. Anything else counts as a finding with a non-zero exit: another destination, a DNS query, a bind outside loopback, an unusual socket family, or a line it cannot read.
+
+**20.16 Closure battery** [M]
+
+2026-12-04, 15:24–15:34 UTC, with sleep inhibited; after the owner's A7 and with the closing turn's code and this section in place (only 20.16 written afterwards).
+
+| Check | Result |
+|---|---|
+| Corpus | `5c288080…`, 0 changes, before and after |
+| `eval/` | the sha256 of its 17 files equal before and after (`09803093`, `218fc62d`, `7b172145`, `d6228d97`, `7e1d2fad`, `066decf6`, `221f54e7` among them) |
+| `git diff` under `src/generation/`, `src/retrieval/`, `eval/` | Empty (exit code only) |
+| `make check-fingerprint` | ✔ before and after; `8428bafe…` |
+| `uv lock --check` | OK (152 packages; no dependency added in the closing turn) |
+| `make check` | 2,311 passed (2,253 at the end of Steps 1–5) |
+| `make test-corpus` | 18 passed |
+| `make audit-reranker` | OK (fenced: no network, no telemetry; control: telemetry seen) |
+| `make verify-local` | OK |
+| `make provision-docs-ui PROVISION_DOCS_FLAGS=--check` | OK, both files verified offline |
+| `make test-integration` | 33 passed, 458 s (the API/UI integration included) |
+| Listening on 8000, 8501, 8765 at the end | none |
+
+**20.17 Notes for Phases 7 and 8** [C]
+
+- Phase 7 evaluates the path the API serves, `answer_question`. `rag_phase7.md`'s `run_pipeline` skips it, and its sketch calls `build_index`; reindexing creates a new generation, even unchanged (20.5).
+- `final{result}.sources` and the prompt's snippets are the contexts RAGAS needs: an LLM wrapper that records the snippets, as the tests' `FakeLLM` does, gets them without new plumbing. `Answer.text` is the shown text; `raw_text` never leaves the process.
+- Times on CPU are about 1–3 minutes per answer: an evaluation of many questions is a long batch.
+- Phase 8 (containers) has the following to carry over:
+  - the ports bind to 127.0.0.1;
+  - `API_ALLOW_NON_LOOPBACK=1` and `API_TRUSTED_HOSTS` are needed inside a network, with `LOCAL_ALLOWED_HOSTS=ollama`;
+  - `.dockerignore`, one image per dependency group;
+  - `make provision-docs-ui` at build time;
+  - start the API with `python -m src.api`, the hardened launcher (`loop="asyncio"`, no proxy headers, no server header). `rag_phase8.md`'s `src.api.main:app` does not exist. A bare `uvicorn --factory src.api.main:create_app` would run, but without those settings;
+  - health checks on `/health`;
+  - `/index` stays unpublished.
 
 ## Appendix: Evidence and reproduction
 
@@ -2654,6 +2820,9 @@ Steps 6–7: the traceability of the sources in the chat, `make provision-docs-u
 | L7 | `make test-integration` (since Steps 6–8 also `tests/test_generation_pipeline_integration.py`); a `mktemp -d` audit: the CLI on a synthetic repository indexed with the real embedder under `strace` in `bwrap` with `env -i`, a hostile environment and temporary `HOME`/XDG/`HF_HOME`, then the hermetic path in `bwrap --unshare-net` | 18.5, 18.6 |
 | L8 | `mktemp -d` scripts on synthetic snippets through `get_llm().complete(build_prompt(...))` with prompt variants built in the script (the repository untouched): the Gate 2 reproduction, variant B, the calibration diagnoses | 18.5 |
 | L9 | The owner: `D=$(mktemp -d)`; `make eval-generation EVAL_GENERATION_FLAGS="--review-dir $D"` (dev); with the owner's Gate 3 OK `make freeze-generation`, `make key-test-generation KEY_GENERATION_FLAGS="--review-dir $D"`, the marks in `$D/marks.json`, then `--judge` | 18.8 |
+| W1 | `make provision-docs-ui` (owner's OK; `PROVISION_DOCS_FLAGS=--check` verifies offline) | 20.13: the pinned Swagger UI files, verified |
+| W2 | The owner, in a separate terminal: `make api` and `make ui` under `strace -f -qq -s 0 --seccomp-bpf -e trace=network -o <dir>/<name>.strace`; the browser on 127.0.0.1:8501 and 127.0.0.1:8000/docs; `ss -Htlnp \| uv run --locked --offline python -m scripts.net_audit ss 8000 8501`; after Ctrl+C, `python -m scripts.net_audit strace <log>`; `rm -rf` the directory; `make check-fingerprint` before and after | 20.15: A7 and the key test (aggregates only) |
+| W3 | `make test-integration` (since Phase 6 also `tests/test_api_integration.py`: two real generations on a synthetic repository through `make api` and `make ui` under `strace`) | 20.6, 20.16 |
 
 C3 is a stdlib-only script, not versioned in this repository, and imports no networking modules. It does not follow symlinks and handles paths as bytes. Per file it records:
 - a binary flag (NUL byte in the first KiB), lines as `count("\n") + 1`, and UTF-8 validity;

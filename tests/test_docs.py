@@ -50,7 +50,7 @@ REQUIRED_H2 = (
     "## 17. Phase 5 — Grounded local generation (Steps 1\u20135)",  # \u2013: en dash
     "## 18. Phase 5 — Pipeline, CLI and the key test (Steps 6\u20138)",  # \u2013: en dash
     "## 19. Phase 5 — New candidates and the code-mode amendment",
-    "## 20. Phase 6 — API and UI (Steps 1\u20135)",  # \u2013: en dash
+    "## 20. Phase 6 — API and UI",
 )
 USER_PATH = re.compile(r"/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\", re.IGNORECASE)
 
@@ -347,6 +347,10 @@ def test_document_names_the_phase6_targets_settings_and_modules() -> None:
         "`queued{position}`",
         "`final{result}`",
         "`OriginCheck`",
+        "`make provision-docs-ui`",
+        "`config/docs_ui.json`",
+        "`scripts/net_audit.py`",
+        "`src/api/docs_ui.py`",
     ):
         assert name in text, name
     for code in errors.OWN_CODES - {"NOT_FOUND", "METHOD_NOT_ALLOWED"}:
