@@ -34,6 +34,11 @@ the corpus HEAD and the questions' sha256. **The holdout runs only with the froz
 fingerprint**; ``--split all`` is the key test (the owner's Gate 1: all questions judged,
 the holdout reported apart, and also required to pass when dev was calibrated).
 
+``--check-frozen`` (Phase 6, ``make check-fingerprint``) recomputes the fingerprint and compares
+it with the frozen record part by part, without running a question: the questions' sha256 is
+taken from the record, so the owner's golden file is never opened. It prints one line per part
+(✔/✖ and 8-character digests of the current and frozen values) and exits 0 or 13.
+
 stdout: in dev one line per ID, without text; in the holdout aggregates only. Exit codes
 as ``key_test.py``: 0 pass (or a completed run), 1 the key test failed, 2 usage, 13 an input
 or the fingerprint does not match; an infrastructure failure keeps its own code.
@@ -648,6 +653,12 @@ def _parser() -> argparse.ArgumentParser:
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--freeze", action="store_true", help="record the current fingerprint")
     action.add_argument("--judge", action="store_true", help="score with the owner's marks")
+    action.add_argument(
+        "--check-frozen",
+        action="store_true",
+        help="compare the current fingerprint with --frozen, part by part (no question is run "
+        "and the golden file is not read)",
+    )
     parser.add_argument(
         "--calibrations",
         type=int,
@@ -716,7 +727,7 @@ def main(
     out = stdout if stdout is not None else sys.stdout
     if not 0 <= args.calibrations <= MAX_CALIBRATIONS:
         return _fail(out, EXIT_USAGE, f"--calibrations must be 0..{MAX_CALIBRATIONS}")
-    if not args.freeze and args.review_dir is None:
+    if not (args.freeze or args.check_frozen) and args.review_dir is None:
         return _fail(out, EXIT_USAGE, "--review-dir is required (a private directory)")
     from src.indexing.build_index import ExitCode, exit_code_for
 
@@ -726,8 +737,12 @@ def main(
         rules: Path = args.rules_file if args.rules_file is not None else config.INGEST_IGNORE_FILE
         allowed: frozenset[str] = config.LOCAL_ALLOWED_HOSTS
         settings = GenerationSettings.from_config()
-        data = args.golden.read_bytes()
-        golden = parse_generation_golden(data, settings=settings)
+        # --check-frozen never opens the golden file: the questions' sha256 comes from the record
+        golden = (
+            None
+            if args.check_frozen
+            else parse_generation_golden(args.golden.read_bytes(), settings=settings)
+        )
     except ConfigurationError as error:
         return _fail(out, ExitCode.CONFIGURATION, error)
     except OSError as error:
@@ -736,7 +751,10 @@ def main(
         return _fail(out, EXIT_USAGE, error)
     with NetworkGuard(allowed_hosts=allowed) as guard:
         try:
-            code = _run(args, golden, settings, repo, rules, out, llm, model_digest)
+            if golden is None:
+                code = _check_frozen(args.frozen, settings, repo, rules, out, llm, model_digest)
+            else:
+                code = _run(args, golden, settings, repo, rules, out, llm, model_digest)
         except (InputMismatch, StaleIndexError) as error:
             code = (
                 _fail(out, EXIT_MISMATCH, error)
@@ -832,6 +850,78 @@ def _run(
         return _report_run(args.split, results, fp_sha, out)
     finally:
         loaded.close()
+
+
+def part_digest(value: object) -> str:
+    """An 8-character digest of one fingerprint part (canonical JSON), safe to print."""
+    canonical = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:8]
+
+
+def _check_frozen(
+    frozen_path: Path,
+    settings: GenerationSettings,
+    repo: Path,
+    rules: Path,
+    out: TextIO,
+    injected_llm: LocalLLM | None,
+    injected_digest: str | None,
+) -> int:
+    """``--check-frozen``: the current fingerprint against the frozen record, part by part."""
+    from src.generation.llm import OllamaLLM, get_llm
+    from src.indexing.build_index import load_index_with_report
+    from src.ingestion.chunker import chunk_documents
+    from src.ingestion.loader import load_repository
+    from src.ingestion.repo_head import read_head
+
+    try:
+        frozen = json.loads(frozen_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise InputMismatch(f"{frozen_path.name} does not exist") from None
+    except (OSError, json.JSONDecodeError):
+        raise InputMismatch(f"{frozen_path.name} is unreadable") from None
+    kept = frozen.get("fingerprint") if isinstance(frozen, dict) else None
+    if not isinstance(frozen, dict) or frozen.get("format") != FROZEN_FORMAT:
+        raise InputMismatch(f"{frozen_path.name} is not a {FROZEN_FORMAT} record")
+    if not isinstance(kept, dict) or not isinstance(kept.get("questions_sha256"), str):
+        raise InputMismatch(f"{frozen_path.name} holds no fingerprint with the questions' sha256")
+    head = read_head(repo)
+    nodes = chunk_documents(load_repository(repo, rules_file=rules))
+    loaded = load_index_with_report(nodes, repo_path=repo)
+    try:
+        model = get_llm() if injected_llm is None else injected_llm
+        digest = model.model_digest if isinstance(model, OllamaLLM) else injected_digest
+        current = fingerprint(
+            settings=settings,
+            model_digest=digest,
+            embedder_digest=loaded.manifest.embedder.digest,
+            node_digest=loaded.manifest.node_digest,
+            corpus_head=head,
+            questions_sha256=kept["questions_sha256"],
+        )
+    finally:
+        loaded.close()
+    lines: list[str] = []
+    same = True
+    for part in sorted(set(current) | set(kept)):
+        ok = part in current and part in kept and current[part] == kept[part]
+        same = same and ok
+        now = part_digest(current[part]) if part in current else "-"
+        then = part_digest(kept[part]) if part in kept else "-"
+        lines.append(f"  {'✔' if ok else '✖'} {part:<24} current {now}  frozen {then}")
+    sha = fingerprint_sha256(current)
+    same = same and sha == frozen.get("fingerprint_sha256")
+    lines.append(f"fingerprint {sha} (frozen {str(frozen.get('fingerprint_sha256'))[:8]}…)")
+    if same:
+        lines.append("RESULT: OK (the current fingerprint equals the frozen one)")
+    else:
+        lines.append(f"RESULT: FAIL (exit {EXIT_MISMATCH}: the fingerprint differs; see ✖)")
+    out.write("\n".join(lines) + "\n")
+    logger.info(
+        "generation_eval.check_frozen",
+        extra={"component": _COMPONENT, "matches": same, "fingerprint": sha[:12]},
+    )
+    return EXIT_PASS if same else EXIT_MISMATCH
 
 
 def _report_run(split: str, results: Sequence[QuestionResult], fp_sha: str, out: TextIO) -> int:

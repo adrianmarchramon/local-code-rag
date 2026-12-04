@@ -533,3 +533,71 @@ def test_questions_for_another_commit_are_refused(
 
     assert code == 13
     assert "corpus_commit" in out
+
+
+# --- --check-frozen (Phase 6: make check-fingerprint) -------------------------------------------
+
+
+def _check(repo: IndexedRepo, paths: dict[str, Path], *, digest: str = DIGEST) -> tuple[int, str]:
+    out = StringIO()
+    code = module.main(
+        [
+            "--check-frozen",
+            "--golden",
+            str(paths["golden"].with_name("absent-golden.json")),  # never opened
+            "--frozen",
+            str(paths["frozen"]),
+            "--repo",
+            str(repo.root),
+            "--rules-file",
+            str(repo.rules),
+        ],
+        stdout=out,
+        llm=FakeLLM([_reply]),
+        model_digest=digest,
+    )
+    return code, out.getvalue()
+
+
+def test_check_frozen_passes_part_by_part_without_the_golden_file(
+    repo: IndexedRepo, paths: dict[str, Path]
+) -> None:
+    assert _main(repo, paths, "--freeze")[0] == 0
+    frozen = json.loads(paths["frozen"].read_text(encoding="utf-8"))
+
+    code, out = _check(repo, paths)
+
+    assert code == 0
+    assert out.count("✔") == len(frozen["fingerprint"]) == 9
+    assert "✖" not in out
+    assert f"fingerprint {frozen['fingerprint_sha256']}" in out
+    assert out.rstrip().endswith("RESULT: OK (the current fingerprint equals the frozen one)")
+    assert SENTINEL not in out
+
+
+def test_check_frozen_names_the_part_that_differs(
+    repo: IndexedRepo, paths: dict[str, Path]
+) -> None:
+    assert _main(repo, paths, "--freeze")[0] == 0
+
+    code, out = _check(repo, paths, digest="f" * 64)
+
+    assert code == 13
+    differing = [line for line in out.splitlines() if line.startswith("  ✖")]
+    assert len(differing) == 1
+    assert "model_digest" in differing[0]
+    assert "RESULT: FAIL (exit 13" in out
+
+
+def test_check_frozen_without_a_record_is_a_mismatch(
+    repo: IndexedRepo, paths: dict[str, Path]
+) -> None:
+    code, out = _check(repo, paths)
+
+    assert code == 13
+    assert "does not exist" in out
+
+
+def test_part_digest_is_short_and_canonical() -> None:
+    assert module.part_digest({"b": 1, "a": 2}) == module.part_digest({"a": 2, "b": 1})
+    assert len(module.part_digest("x")) == 8
