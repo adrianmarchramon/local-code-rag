@@ -22,3 +22,9 @@ def network_guard() -> Iterator[NetworkGuard]:
     with NetworkGuard() as guard:
         yield guard
     assert guard.violations == (), f"external network access attempted: {guard.violations}"
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    """Phase 6: async tests (``@pytest.mark.anyio``) run on asyncio only (trio is not installed)."""
+    return "asyncio"
