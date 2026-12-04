@@ -21,7 +21,6 @@ SCAFFOLDED_MODULES: tuple[str, ...] = (
     "src.generation.prompt",
     "src.api.main",
     "src.api.schemas",
-    "src.evaluation.ragas_eval",
     # Phase 3 (Steps 1-4, appended)
     "src.indexing.build_index",
     "src.indexing.manifest",
@@ -66,6 +65,17 @@ SCAFFOLDED_MODULES: tuple[str, ...] = (
     "src.api.__main__",
     # Phase 6 (Step 6-7 and closure, appended): the self-hosted /docs
     "src.api.docs_ui",
+    # Phase 7 (Steps 1-5, appended): the RAGAS harness, no longer a scaffold
+    "src.evaluation.ragas_references",
+    "src.evaluation.ragas_eval",
+    "src.evaluation.ragas_env",
+    "src.evaluation.judge",
+    "src.evaluation.ragas_capture",
+    "src.evaluation.ragas_variant",
+    "src.evaluation.ragas_state",
+    "src.evaluation.ragas_scoring",
+    "src.evaluation.ragas_metrics",
+    "src.evaluation.ragas_record",
 )
 
 

@@ -13,6 +13,9 @@ UV_RUN := $(UV) run --locked --offline
 # native code unless this is set before it is imported; the Python network guard cannot see it.
 # This is an extra layer: the real control is src/retrieval/ort_loader.py, which forces it.
 export ORT_DISABLE_TELEMETRY := 1
+# Phase 7: RAGAS sends usage analytics by default (measured); this turns them off for every
+# target. The evaluation also sets it itself, before it imports ragas.
+export RAGAS_DO_NOT_TRACK := true
 
 .DEFAULT_GOAL := help
 .PHONY: help install hooks lint format format-check typecheck test test-integration check
@@ -234,6 +237,27 @@ key-test-generation: ## Key test: all questions with the frozen fingerprint, the
 FROZEN_V2 := eval/generation_frozen_v2.json
 check-fingerprint: ## Compare the current generation fingerprint with $(FROZEN_V2) (no question is run)
 	@$(UV_RUN) python -m src.evaluation.generation --check-frozen --frozen $(FROZEN_V2)
+
+# --- RAGAS evaluation (Phase 7, Steps 1-5) ---------------------------------------------------
+# The owner's references (eval/ragas_references.json, git-ignored) against golden v2.
+# Offline and read-only: counts and IDs only, never a sentence or a question.
+.PHONY: ragas-check
+ragas-check: ## Validate the owner's RAGAS references against golden v2 (counts and IDs only, offline)
+	@$(UV_RUN) python -m src.evaluation.ragas_eval check $(RAGAS_CHECK_FLAGS)
+
+# Stage 1 and stage 2 run on the REAL index and the real model: the owner runs them, with the
+# API and the UI stopped, and only after docs/decisions.md section 21 fixes the protocol.
+# Both need --run-dir (a private directory: mktemp -d, outside both repositories); the judge
+# also needs --record (a new file under eval/). Sleep is inhibited when systemd-inhibit exists.
+RAGAS_INHIBIT = $(shell command -v systemd-inhibit >/dev/null 2>&1 && echo "systemd-inhibit --what=sleep:idle --who=local-code-rag --why=ragas-evaluation")
+.PHONY: ragas-generate ragas-judge
+ragas-generate: ## OWNER, real index: RAGAS stage 1 (RAGAS_GENERATE_FLAGS needs --run-dir)
+	@test -n '$(RAGAS_INHIBIT)' || echo 'warning: systemd-inhibit not found: keep the machine awake' >&2
+	@$(RAGAS_INHIBIT) $(UV_RUN) python -m src.evaluation.ragas_eval generate $(RAGAS_GENERATE_FLAGS)
+
+ragas-judge: ## OWNER, real index: RAGAS stage 2 (RAGAS_JUDGE_FLAGS needs --run-dir and --record)
+	@test -n '$(RAGAS_INHIBIT)' || echo 'warning: systemd-inhibit not found: keep the machine awake' >&2
+	@$(RAGAS_INHIBIT) $(UV_RUN) python -m src.evaluation.ragas_eval judge $(RAGAS_JUDGE_FLAGS)
 
 # --- API (Phase 6, Steps 1-5) -----------------------------------------------------------------
 # Loopback only (API_HOST 127.0.0.1, API_PORT 8000); the verified index and the model are loaded

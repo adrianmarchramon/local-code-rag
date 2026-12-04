@@ -91,6 +91,17 @@ IMPORTS_UNDER_GUARD: tuple[str, ...] = (
     "src.generation.cli",
     "src.evaluation.generation_golden",
     "src.evaluation.generation",
+    # Phase 7 (Steps 1-5, appended): references and the harness CLI
+    "src.evaluation.ragas_references",
+    "src.evaluation.ragas_eval",
+    "src.evaluation.ragas_env",
+    "src.evaluation.judge",
+    "src.evaluation.ragas_capture",
+    "src.evaluation.ragas_variant",
+    "src.evaluation.ragas_state",
+    "src.evaluation.ragas_scoring",
+    "src.evaluation.ragas_metrics",
+    "src.evaluation.ragas_record",
     # Phase 6 Steps 1-5 (appended): the web frameworks and the API package.
     "starlette",
     "fastapi",
