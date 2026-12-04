@@ -184,6 +184,12 @@ class GoldenQueriesError(EvaluationError):
     never the query text."""
 
 
+class ReferencesError(EvaluationError):
+    """The owner's RAGAS references file breaks its format or does not match the golden file
+    (Phase 7, Step 3). Messages name the reference ID (or its position) and the field, never
+    a sentence or a question; the CLI exits 2."""
+
+
 # --- Phase 4, Steps 1-4: retrieval ---------------------------------------------------------
 
 
@@ -252,3 +258,39 @@ class ContextBudgetError(GenerationError):
 class InvalidResponseError(GenerationError):
     """The model's stream was unusable: an error line, no final object, a malformed line, an
     unknown ``done_reason`` or a blank answer (exit 42)."""
+
+
+# --- Phase 7, Steps 1-5: the RAGAS judge and its environment --------------------------------
+# Subclasses of existing errors, so that every exit code stays one the project (and the API's
+# completeness test) already knows. Messages are fixed: never a prompt, a reference, an answer
+# or text copied from the judge.
+
+
+class JudgeTimeoutError(GenerationTimeoutError):
+    """The RAGAS judge did not start or finish one call within its deadlines (exit 40). The
+    evaluation records the metric as NaN with cause ``judge_timeout``; nothing is retried."""
+
+
+class JudgeOutputError(InvalidResponseError):
+    """The RAGAS judge answered, but not with usable JSON (exit 42): ``kind`` is
+    ``invalid_json`` (not JSON, or an unusable stream), ``schema`` (JSON that breaks the
+    schema) or ``cut`` (stopped by its output cap). The metric becomes NaN with that cause."""
+
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+        super().__init__(f"the judge's answer is unusable ({kind}); nothing is retried")
+
+
+class JudgeUnavailableError(OllamaUnavailableError):
+    """The judge's Ollama server cannot be reached (exit 11): the evaluation stops, and its
+    state stays resumable."""
+
+
+class JudgeModelMismatchError(VerificationError):
+    """The judge model's digest is not the one the evaluation was configured for (exit 13)."""
+
+
+class EvaluationEnvironmentError(ConfigurationError):
+    """The environment could send evaluation data elsewhere or change the evaluation (exit 10):
+    an inherited ``OPENAI_*``, ``LANGCHAIN_*``, ``LANGSMITH_*`` or ``HF_*`` variable, or ragas
+    imported with its telemetry on. The message names variables, never their values."""

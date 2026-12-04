@@ -46,3 +46,8 @@ eval/generation_golden*.json
 
 # --- Phase 6: the Swagger UI files of /docs, provisioned by `make provision-docs-ui` ---
 data/docs-ui/
+
+# --- Phase 7: the owner's RAGAS references stay local (owner's F7-P3); the synthetic
+# example is versioned. Run records under eval/ hold numbers only.
+eval/ragas_references*.json
+!eval/ragas_references*.example.json

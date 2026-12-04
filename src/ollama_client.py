@@ -321,9 +321,12 @@ class StreamRequest:
     num_ctx: int
     seed: int
     num_predict: int
+    # Phase 7 (additive): a JSON schema for Ollama's structured output (the RAGAS judge). None
+    # (every generation) leaves the payload exactly as it was: the key is not sent at all.
+    format: Mapping[str, Any] | None = field(default=None, repr=False)
 
     def payload(self) -> dict[str, Any]:
-        return {
+        body: dict[str, Any] = {
             "model": self.model,
             "system": self.system,
             "prompt": self.prompt,
@@ -337,6 +340,9 @@ class StreamRequest:
             "truncate": False,
             "shift": False,
         }
+        if self.format is not None:
+            body["format"] = dict(self.format)
+        return body
 
 
 @dataclass(frozen=True, slots=True)

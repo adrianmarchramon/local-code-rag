@@ -1,0 +1,21 @@
+{
+  "format": "local-code-rag/ragas-references",
+  "version": 1,
+  "golden_sha256": "519c8485abbd8e88391d6522fc0e36e184641c020d5ecd5d2bcf9b9b3df0ec21",
+  "references": [
+    {
+      "id": "gen-ex-01",
+      "sentences": [
+        "celsius_to_kelvin adds 273.15 to its argument.",
+        "celsius_to_kelvin is defined in src/units.py."
+      ]
+    },
+    {
+      "id": "gen-ex-02",
+      "sentences": [
+        "kelvin_to_celsius lanza ValueError.",
+        "La excepción se lanza cuando el valor en kelvin es negativo."
+      ]
+    }
+  ]
+}
