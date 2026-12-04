@@ -51,6 +51,7 @@ REQUIRED_H2 = (
     "## 18. Phase 5 — Pipeline, CLI and the key test (Steps 6\u20138)",  # \u2013: en dash
     "## 19. Phase 5 — New candidates and the code-mode amendment",
     "## 20. Phase 6 — API and UI",
+    "## 21. Phase 7 — RAGAS evaluation (Steps 1\u20135)",  # \u2013: en dash
 )
 USER_PATH = re.compile(r"/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\", re.IGNORECASE)
 
@@ -358,3 +359,32 @@ def test_document_names_the_phase6_targets_settings_and_modules() -> None:
     assert settings.DEFAULT_API_HOST == "127.0.0.1"
     assert "make api" in text
     assert "make ui" in text
+
+
+def test_document_names_the_phase7_targets_formats_modules_and_causes() -> None:
+    """Section 21 must follow the code: make targets, file formats, modules and NaN causes."""
+    from src.evaluation import ragas_record, ragas_references, ragas_variant
+    from src.evaluation.ragas_scoring import CAUSES
+
+    text = "\n".join(_doc_lines())
+
+    for name in (
+        "`make ragas-check`",
+        "`ragas-generate`",
+        "`ragas-judge`",
+        "`RAGAS_DO_NOT_TRACK=true`",
+        f"`{ragas_references.FORMAT}`",
+        f"`{ragas_record.RECORD_FORMAT}`",
+        f"`{ragas_variant.VARIANT_FORMAT}`",
+        "`strictness=1`",
+        "`8428bafe…`",
+    ):
+        assert name in text, name
+    modules = (
+        "ragas_references", "judge", "ragas_env", "ragas_capture", "ragas_variant",
+        "ragas_state", "ragas_scoring", "ragas_eval", "ragas_metrics", "ragas_record",
+    )  # fmt: skip
+    for module in modules:
+        assert f"`{module}.py`" in text, module
+    for cause in CAUSES:
+        assert f"`{cause}`" in text, cause
