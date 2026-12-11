@@ -18,6 +18,9 @@ dependencies = [
 ]
 
 [dependency-groups]
+eval = [
+    "ragas==0.4.4",
+]
 api = [
     "fastapi==0.165.0",
     "uvicorn==0.54.0",
@@ -40,10 +43,10 @@ ui = [
 link-mode = "copy"
 # Phase 6: the API and UI groups are installed by default (make check covers src/api and ui);
 # a container installs only its own group with `--no-default-groups --group <name>`.
-default-groups = ["dev", "api", "ui"]
+default-groups = ["dev", "api", "ui", "eval"]
 # Phase 6 (owner's OK #2): transitive packages of the ui group pinned to their latest release at
 # least 14 days old when Streamlit was added (2026-12-03); drop a pin once a newer one qualifies.
-constraint-dependencies = ["narwhals==2.29.0", "pandas==3.1.1", "watchdog==7.1.0"]
+constraint-dependencies = ["narwhals==2.29.0", "pandas==3.1.1", "watchdog==7.1.0", "langchain==1.5.2", "langchain-core==1.8.5", "langchain-openai==1.8.5", "langgraph==1.2.24", "langgraph-sdk==0.4.14", "langsmith==0.16.2", "openai==3.60.0", "uuid-utils==0.19.0", "zstandard==0.25.0"]
 
 [tool.ruff]
 line-length = 100
