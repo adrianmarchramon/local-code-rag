@@ -1,0 +1,7 @@
+{
+  "format": "local-code-rag/ragas-variant",
+  "version": 1,
+  "name": "topn8-ctx3200",
+  "retrieval": {"top_n": 8},
+  "generation": {"context_tokens": 3200}
+}
