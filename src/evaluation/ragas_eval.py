@@ -1,7 +1,8 @@
-"""Phase 7 (Steps 1-5): the RAGAS evaluation harness and its CLI.
+"""Phase 7: the RAGAS evaluation harness and its CLI.
 
-``python -m src.evaluation.ragas_eval {check,generate,judge}``; ``make ragas-check``,
-``ragas-generate`` and ``ragas-judge`` (options only through ``RAGAS_*_FLAGS``).
+``python -m src.evaluation.ragas_eval {check,generate,judge,compare,report}``; ``make
+ragas-check``, ``ragas-generate``, ``ragas-judge``, ``ragas-compare`` and ``ragas-report``
+(options only through ``RAGAS_*_FLAGS``).
 
 * ``check``: the owner's references against the generation golden file; counts and IDs only;
   offline, read-only (no index, no Ollama, no ``ragas``). Exit 0 valid, 2 invalid.
@@ -16,6 +17,16 @@
 * ``judge`` (stage 2): the four metrics on every captured sample, one call at a time, through
   the local judge; the state is saved per sample, so an interrupted run resumes; the numeric
   record is written at the end (``partial`` when it does not cover every eligible question).
+  ``--captures-from`` judges the captures of another run into a new run directory (read-only
+  on the source, its header checked); ``--probe`` is the protocol's noise probe on them (its
+  questions, metrics and perturbation fixed by :mod:`src.evaluation.ragas_protocol`).
+* ``compare`` (Step 6): baseline, variant and probe records by the pre-registered protocol
+  (:mod:`src.evaluation.ragas_compare`); ``report`` (Step 7): the Markdown report
+  (:mod:`src.evaluation.ragas_report`). Both are offline and read-only on the records: no
+  index, no Ollama, no ``ragas``.
+
+A generation timeout is retried once, at once, before judging, in both arms alike, and
+counted (owner's F7-C5); a capture already saved with an error is never retried on resume.
 
 Start-up, in this order: JSON logging with the third-party loggers contained; the inherited
 environment checked (``OPENAI_*``, ``LANGCHAIN_*``, ``LANGSMITH_*``, ``HF_*`` refused); the private
@@ -26,9 +37,10 @@ whole run (library functions never enter it: under pytest the autouse guard is t
 run lock. Nothing here prints or logs a question, a reference, an answer, a context or a judge
 output.
 
-Exit codes: 0 done; 1 the judge stage did not cover its selection (time budget); 2 usage
-(including a run directory started with other inputs, a missing reference, an existing
-record); 13 the frozen fingerprint or the corpus commit does not match; the infrastructure
+Exit codes: 0 done (for ``compare``: a verdict was computed, whichever it is); 1 the judge
+stage did not cover its selection (time budget); 2 usage (including a run directory started
+with other inputs, a missing reference, an existing record); 13 the frozen fingerprint or the
+corpus commit does not match, or two records may not be compared; the infrastructure
 codes of :func:`src.indexing.build_index.exit_code_for` (10, 11, 13, 14, 35, 40-42, ...).
 """
 
@@ -42,11 +54,12 @@ import logging
 import os
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, TextIO
+from typing import TYPE_CHECKING, Any, Final, TextIO
 
 from src.errors import (
     ConfigurationError,
@@ -81,6 +94,12 @@ _PROJECT_ROOT: Final = Path(__file__).absolute().parents[2]
 DEFAULT_GOLDEN: Final = _PROJECT_ROOT / "eval" / "generation_golden_v2.json"
 DEFAULT_REFERENCES: Final = _PROJECT_ROOT / "eval" / "ragas_references.json"
 DEFAULT_FROZEN: Final = _PROJECT_ROOT / "eval" / "generation_frozen_v2.json"
+DEFAULT_VARIANT: Final = _PROJECT_ROOT / "eval" / "ragas_variant_topn8_ctx3200.json"
+DEFAULT_BASELINE_RECORD: Final = _PROJECT_ROOT / "eval" / "ragas_record_baseline.json"
+DEFAULT_VARIANT_RECORD: Final = _PROJECT_ROOT / "eval" / "ragas_record_topn8_ctx3200.json"
+DEFAULT_NOISE_RECORD: Final = _PROJECT_ROOT / "eval" / "ragas_record_noise.json"
+DEFAULT_REPORT: Final = _PROJECT_ROOT / "eval" / "ragas_report.md"
+RETRIED_ERROR: Final = "GENERATION_TIMEOUT"  # owner's F7-C5: one retry of a timeout only
 EXIT_OK: Final = 0
 EXIT_INCOMPLETE: Final = 1
 EXIT_USAGE: Final = 2
@@ -113,7 +132,20 @@ def run_generation(
         item = load_capture(run, question.id)
         if item is None:
             result, answer = run_question(question, answer_fn, llm)
-            item = capture(question, result, answer, llm.prompt, llm.completion, nodes_by_id)
+            attempts = 1
+            if result.error == RETRIED_ERROR:  # once, at once, before judging (F7-C5)
+                logger.info("ragas_eval.retry", extra={"component": _COMPONENT, "id": question.id})
+                result, answer = run_question(question, answer_fn, llm)
+                attempts = 2
+            item = capture(
+                question,
+                result,
+                answer,
+                llm.prompt,
+                llm.completion,
+                nodes_by_id,
+                attempts=attempts,
+            )
             save_capture(run, item)
         logger.info(
             "ragas_eval.generated",
@@ -123,6 +155,7 @@ def run_generation(
                 "seconds": item.seconds,
                 "exclusion": item.exclusion,
                 "snippets": item.snippets,
+                "attempts": item.attempts,
             },
         )
         captured.append(item)
@@ -143,8 +176,12 @@ def run_judging(
     run: Path,
     deadline: float | None = None,
     clock: Callable[[], float] = time.monotonic,
+    perturb: Callable[[Sequence[str]], tuple[str, ...]] | None = None,
 ) -> tuple[list[SampleRow], bool]:
-    """Judge every capture not judged yet; (rows, covered everything) (resumable)."""
+    """Judge every capture not judged yet; (rows, covered everything) (resumable).
+
+    ``perturb`` (the probe's) changes the contexts the metrics read; each sample's judge calls
+    are saved with it, by outcome, so a resumed run sums them exactly."""
     from src.evaluation.ragas_metrics import row_for
     from src.evaluation.ragas_scoring import MetricOutcome, Sample, score_sample_metric
     from src.evaluation.ragas_state import load_judged, save_judged
@@ -163,20 +200,28 @@ def run_judging(
         if deadline is not None and clock() >= deadline:
             return rows, False
         outcomes = {}
+        mark = log.mark()
         if item.exclusion is None:
             sample = Sample(
                 item.id,
                 questions_by_id[item.id].query,
                 item.response,
-                item.contexts,
+                item.contexts if perturb is None else perturb(item.contexts),
                 references[item.id].text,
             )
             for scorer in scorers:  # in sequence, one judge call at a time
                 outcomes[scorer.name] = score_sample_metric(
                     scorer, sample, log=log, violations=violations, clock=clock
                 )
+        calls = Counter(call.outcome.value for call in log.since(mark))
         save_judged(
-            run, item.id, {"id": item.id, "metrics": {n: o.to_dict() for n, o in outcomes.items()}}
+            run,
+            item.id,
+            {
+                "id": item.id,
+                "metrics": {n: o.to_dict() for n, o in outcomes.items()},
+                "calls": dict(sorted(calls.items())),
+            },
         )
         logger.info(
             "ragas_eval.judged",
@@ -225,6 +270,23 @@ def _parser() -> argparse.ArgumentParser:
     judge.add_argument("--max-hours", type=float, default=None, help="stop cleanly after this")
     judge.add_argument("--record", type=Path, required=True, help="new numeric record (eval/...)")
     judge.add_argument("--overwrite", action="store_true", help="only with the owner's OK")
+    judge.add_argument(
+        "--captures-from", type=Path, help="judge the captures of another run (read-only)"
+    )
+    judge.add_argument(
+        "--probe", action="store_true", help="the protocol's noise probe (needs --captures-from)"
+    )
+    # compare and report: records in, numbers out; the protocol's constants have no option
+    compare = commands.add_parser("compare", help="baseline against variant by the protocol")
+    report = commands.add_parser("report", help="the Markdown report of the records")
+    for sub, required in ((compare, True), (report, False)):
+        sub.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE_RECORD)
+        sub.add_argument(
+            "--variant", type=Path, default=DEFAULT_VARIANT_RECORD if required else None
+        )
+        sub.add_argument("--noise", type=Path, default=DEFAULT_NOISE_RECORD if required else None)
+        sub.add_argument("--variant-file", type=Path, default=DEFAULT_VARIANT)
+    report.add_argument("--out", type=Path, default=DEFAULT_REPORT, help="the report (derived)")
     return parser
 
 
@@ -269,6 +331,116 @@ def run_check(golden_path: Path, references_path: Path, out: TextIO) -> int:
     return EXIT_OK if ok else EXIT_USAGE
 
 
+def _compared(
+    args: argparse.Namespace,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """The three records, checked by the comparability gate, and their comparison."""
+    from src.evaluation.ragas_compare import NotComparable, check_comparable, compare, load_record
+    from src.evaluation.ragas_variant import (
+        BASELINE,
+        effective_settings_sha256,
+        parse_variant,
+        resolve,
+    )
+
+    try:
+        spec = parse_variant(args.variant_file.read_bytes())
+    except OSError as error:
+        raise UsageProblem(f"cannot read the variant file ({type(error).__name__})") from None
+    baseline_sha = effective_settings_sha256(*resolve(BASELINE))
+    variant_sha = effective_settings_sha256(*resolve(spec))
+    baseline, variant, noise = (load_record(p) for p in (args.baseline, args.variant, args.noise))
+    try:
+        check_comparable(
+            baseline,
+            variant,
+            noise,
+            baseline_settings_sha256=baseline_sha,
+            variant_settings_sha256=variant_sha,
+            variant_name=spec.name,
+        )
+        result = compare(baseline, variant, noise)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise NotComparable("a record is malformed (differs: structure)") from None
+    return baseline, variant, noise, result
+
+
+def _guarded(out: TextIO, body: Callable[[], int]) -> int:
+    """Run ``compare``/``report`` with the CLI's error mapping."""
+    try:
+        return body()
+    except InputMismatch as error:
+        return _fail(out, EXIT_MISMATCH, error)
+    except UsageProblem as error:
+        return _fail(out, EXIT_USAGE, error)
+    except ConfigurationError as error:
+        return _fail(out, EXIT_CONFIGURATION, error)
+
+
+def run_compare(args: argparse.Namespace, out: TextIO) -> int:
+    """``compare``: the comparability gate, then the protocol's statistics and verdict."""
+    from src.evaluation.ragas_compare import output_lines
+
+    def body() -> int:
+        _, _, _, result = _compared(args)
+        out.write("\n".join(output_lines(result)) + "\n")
+        out.write(f"RESULT: OK (verdict computed: {result['verdict']})\n")
+        logger.info(
+            "ragas_eval.compared",
+            extra={"component": _COMPONENT, "verdict": result["verdict"]},
+        )
+        return EXIT_OK
+
+    return _guarded(out, body)
+
+
+def run_report(args: argparse.Namespace, out: TextIO) -> int:
+    """``report``: the Markdown report (baseline only, or the full comparison)."""
+    import hashlib
+
+    from src.evaluation.ragas_compare import load_record
+    from src.evaluation.ragas_report import headline, render
+
+    def body() -> int:
+        if (args.variant is None) != (args.noise is None):
+            raise UsageProblem("--variant and --noise go together (or neither, baseline only)")
+        if args.variant is None:
+            baseline = load_record(args.baseline)
+            text = render(baseline)
+            head = headline(None, "baseline")
+        else:
+            baseline, variant, noise, result = _compared(args)
+            text = render(baseline, variant=variant, noise=noise, comparison=result)
+            head = f"verdict {result['verdict']}"
+        _write_derived(args.out, text)
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        out.write(
+            f"report {args.out.name} sha256 {digest[:12]}; {head}\nRESULT: OK (report written)\n"
+        )
+        return EXIT_OK
+
+    return _guarded(out, body)
+
+
+def _write_derived(path: Path, text: str) -> None:
+    """Write a derived, regenerable file atomically (0644; replaced if present)."""
+    temporary = path.with_name(f".{path.name}.tmp")
+    try:
+        fd = os.open(
+            temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644
+        )
+        try:
+            view = memoryview(text.encode("utf-8"))
+            while view:
+                view = view[os.write(fd, view) :]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(temporary, path)
+    except OSError as error:
+        raise UsageProblem(f"cannot write {path.name} ({type(error).__name__})") from None
+
+
 def select(eligible: Sequence[GenerationQuestion], ids: str | None) -> list[GenerationQuestion]:
     """The eligible questions, or the ``--ids`` subset of them (an unknown ID is usage)."""
     if ids is None:
@@ -294,6 +466,7 @@ class Loaded:
     fingerprint_sha256: str
     corpus_head: str
     model_digest: str | None
+    ollama_version: str
 
 
 def _now() -> str:
@@ -307,9 +480,14 @@ def main(argv: Sequence[str] | None = None, *, stdout: TextIO | None = None) -> 
 
     contain_third_party_loggers()
     out = stdout if stdout is not None else sys.stdout
-    if args.command == "check":
+    if args.command in ("check", "compare", "report"):
         with NetworkGuard() as guard:
-            code = run_check(args.golden, args.references, out)
+            if args.command == "check":
+                code = run_check(args.golden, args.references, out)
+            elif args.command == "compare":
+                code = run_compare(args, out)
+            else:
+                code = run_report(args, out)
         return (
             _fail(out, EXIT_EXTERNAL_NETWORK, "network access blocked")
             if guard.violations
@@ -367,6 +545,9 @@ def _load(args: argparse.Namespace, repo: Path, rules: Path) -> Loaded:
     from src.ingestion.loader import load_repository
     from src.ingestion.repo_head import read_head
 
+    config = importlib.import_module("src.config")
+    from src.evaluation.ragas_provenance import ollama_version
+
     settings = GenerationSettings.from_config()
     try:
         golden = parse_generation_golden(args.golden.read_bytes(), settings=settings)
@@ -399,16 +580,19 @@ def _load(args: argparse.Namespace, repo: Path, rules: Path) -> Loaded:
             raise InputMismatch(
                 "the current fingerprint is not the frozen one (run `make check-fingerprint`)"
             )
+        server = ollama_version(config.OLLAMA_BASE_URL)
     except BaseException:
         loaded.close()
         raise
-    return Loaded(golden, settings, nodes, loaded, model, fp_sha, head, digest)
+    return Loaded(golden, settings, nodes, loaded, model, fp_sha, head, digest, server)
 
 
 def _generate(args: argparse.Namespace, run: Path, repo: Path, rules: Path, out: TextIO) -> int:
     from src.evaluation.generation import CapturingLLM
+    from src.evaluation.ragas_protocol import PROTOCOL_VERSION, protocol_sha256
+    from src.evaluation.ragas_provenance import harness_sha256
     from src.evaluation.ragas_references import eligible_questions
-    from src.evaluation.ragas_state import ensure_section
+    from src.evaluation.ragas_state import begin_session, ensure_section
     from src.evaluation.ragas_variant import (
         BASELINE,
         effective_settings_sha256,
@@ -439,8 +623,13 @@ def _generate(args: argparse.Namespace, run: Path, repo: Path, rules: Path, out:
                 ),
                 "retrieval_mode": retrieval_settings.mode.value,
                 "golden_sha256": data.golden.sha256,
+                "harness_sha256": harness_sha256(),
+                "protocol_sha256": protocol_sha256(),
+                "protocol_version": PROTOCOL_VERSION,
+                "ollama_version": data.ollama_version,
             },
         )
+        begin_session(run, "generation", _now())
         retriever: Retriever | None = None
         if not spec.is_baseline:
             pipeline = build_retriever(
@@ -504,6 +693,16 @@ def _judge(
 
     from src.evaluation.judge import JudgeConfig, build_judge
     from src.evaluation.key_test import DEFAULT_BASELINE
+    from src.evaluation.ragas_protocol import (
+        PROBE_METHOD,
+        PROBE_METRICS,
+        PROBE_SEED,
+        PROTOCOL_VERSION,
+        perturb_contexts,
+        probe_ids,
+        protocol_sha256,
+    )
+    from src.evaluation.ragas_provenance import captures_sha256, harness_sha256
     from src.evaluation.ragas_record import RecordExists, build_record, output_lines, write_new
     from src.evaluation.ragas_references import (
         bind_references,
@@ -511,27 +710,52 @@ def _judge(
         parse_references,
     )
     from src.evaluation.ragas_state import (
+        RUN_VERSION,
         HeaderMismatch,
+        begin_session,
         ensure_section,
         load_capture,
+        load_judged,
+        open_existing_run,
+        read_progress,
         read_section,
     )
 
     if args.record.exists() and not args.overwrite:
         raise RecordExists(f"{args.record.name} already exists: records are never overwritten")
-    stage1 = read_section(run, "generation")
+    if args.probe and (args.captures_from is None or args.ids or args.judge_seed is not None):
+        raise UsageProblem(
+            "--probe needs --captures-from and takes no --ids or --judge-seed "
+            "(the protocol fixes the probe's questions, metrics and perturbation)"
+        )
+    source = run
+    if args.captures_from is not None:
+        source = open_existing_run(args.captures_from, [_PROJECT_ROOT, repo])
+        if source.resolve() == run.resolve():
+            raise UsageProblem("--captures-from must be another run directory")
+    stage1 = read_section(source, "generation")
     if stage1 is None:
         raise UsageProblem("this run directory has no stage 1: run the generate stage first")
     data = _load(args, repo, rules)
     try:
-        if stage1.get("fingerprint_sha256") != data.fingerprint_sha256:
-            raise HeaderMismatch(
-                "stage 1 ran with another fingerprint (differs: fingerprint_sha256)"
-            )
-        if stage1.get("golden_sha256") != data.golden.sha256:
-            raise HeaderMismatch("stage 1 ran with another golden file (differs: golden_sha256)")
+        current = {
+            "fingerprint_sha256": data.fingerprint_sha256,
+            "golden_sha256": data.golden.sha256,
+            "harness_sha256": harness_sha256(),
+            "protocol_sha256": protocol_sha256(),
+            "ollama_version": data.ollama_version,
+        }
+        parts = sorted(key for key, value in current.items() if stage1.get(key) != value)
+        if parts:
+            raise HeaderMismatch(f"stage 1 ran with other inputs (differs: {', '.join(parts)})")
+        if source is not run:
+            ensure_section(run, "generation", stage1)  # the new run carries the source's header
         eligible = eligible_questions(data.golden)
-        questions = select(eligible, args.ids)
+        if args.probe:
+            chosen = set(probe_ids([(q.id, q.split) for q in eligible]))
+            questions = [q for q in eligible if q.id in chosen]
+        else:
+            questions = select(eligible, args.ids)
         try:
             references_file = parse_references(args.references.read_bytes())
         except OSError as error:
@@ -541,14 +765,17 @@ def _judge(
         references = bind_references(references_file, data.golden)
         captures = []
         for question in questions:
-            item = load_capture(run, question.id)
+            item = load_capture(source, question.id)
             if item is None:
                 raise UsageProblem(f"question {question.id} has no stage-1 capture: generate first")
             captures.append(item)
         lacking = [c.id for c in captures if c.exclusion is None and c.id not in references]
         if lacking:
             raise UsageProblem(f"these questions have no reference yet: {', '.join(lacking)}")
-        config = JudgeConfig.default(data.settings, seed=args.judge_seed)
+        captured_digest = captures_sha256(source, [q.id for q in eligible])
+        perturbation = PROBE_METHOD if args.probe else "none"
+        seed = PROBE_SEED if args.probe and PROBE_METHOD == "seed" else args.judge_seed
+        config = JudgeConfig.default(data.settings, seed=seed)
         judge = build_judge(config)
         judge_digest = judge.verify()
         try:
@@ -558,7 +785,9 @@ def _judge(
                 "the RAGAS adapter is not installed: the judge stage needs the `eval` "
                 "dependency group (Phase 7, B0)"
             ) from None
-        scorers = adapter.build_scorers(judge)
+        scorers = [
+            s for s in adapter.build_scorers(judge) if not args.probe or s.name in PROBE_METRICS
+        ]
         ragas_version = importlib.metadata.version("ragas")
         ensure_section(
             run,
@@ -568,11 +797,18 @@ def _judge(
                 "judge_digest": judge_digest,
                 "ragas_version": ragas_version,
                 "references_sha256": references_file.sha256,
-                "format_version": 1,
+                "format_version": RUN_VERSION,
+                "harness_sha256": current["harness_sha256"],
+                "protocol_sha256": current["protocol_sha256"],
+                "ollama_version": data.ollama_version,
+                "perturbation": perturbation,
+                "captures_from": source is not run,
+                "captures_sha256": captured_digest,
             },
         )
-        started = _now()
+        session = begin_session(run, "judge", _now())
         deadline = None if args.max_hours is None else time.monotonic() + args.max_hours * 3600
+        perturb = perturb_contexts if args.probe and PROBE_METHOD == "reverse_contexts" else None
         rows, covered = run_judging(
             captures,
             questions_by_id={q.id: q for q in questions},
@@ -582,6 +818,7 @@ def _judge(
             violations=violations,
             run=run,
             deadline=deadline,
+            perturb=perturb,
         )
     finally:
         data.index.close()
@@ -591,6 +828,13 @@ def _judge(
             f"RESULT: INCOMPLETE (exit {EXIT_INCOMPLETE}; run the judge stage again to resume)\n"
         )
         return EXIT_INCOMPLETE
+    calls: Counter[str] = Counter()
+    for question in questions:  # summed from the samples: exact across sessions
+        stored = load_judged(run, question.id) or {}
+        raw = stored.get("calls")
+        if isinstance(raw, dict):
+            calls.update({str(k): int(v) for k, v in raw.items()})
+    generation = read_progress(source, "generation")
     provenance = {
         "corpus_head": data.corpus_head,
         "node_digest": data.index.manifest.node_digest,
@@ -603,13 +847,24 @@ def _judge(
         "embedder_digest": data.index.manifest.embedder.digest,
         "judge": config.to_dict(),
         "judge_digest": judge_digest,
-        "judge_calls": judge.log.counts(),
+        "judge_calls": dict(sorted(calls.items())),
         "ragas_version": ragas_version,
         "golden_sha256": data.golden.sha256,
         "references_sha256": references_file.sha256,
+        "ollama_version": data.ollama_version,
+        "harness_sha256": current["harness_sha256"],
+        "protocol_sha256": current["protocol_sha256"],
+        "protocol_version": PROTOCOL_VERSION,
+        "captures_sha256": captured_digest,
+        "perturbation": perturbation,
+        "probe": bool(args.probe),
+        "captures_from": source is not run,
         "selected": len(questions),
-        "started_utc": started,
+        "sessions": session["sessions"],
+        "started_utc": session["first_started_utc"],
         "ended_utc": _now(),
+        "generation_sessions": generation.get("sessions"),
+        "generation_started_utc": generation.get("first_started_utc"),
     }
     record = build_record(provenance=provenance, rows=rows, eligible_ids=[q.id for q in eligible])
     write_new(args.record, record, overwrite=args.overwrite)

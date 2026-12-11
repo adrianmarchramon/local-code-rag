@@ -11,6 +11,13 @@ The run directory is private (0700, outside this repository and the indexed one:
 * ``gen/<id>.json``: stage 1 (contains content: the shown answer without its footer and the
   contexts). ``judge/<id>.json``: stage 2 (numbers, causes and durations only).
 * ``runtime/``: the private ``HOME``, ``XDG_*`` and ``HF_HOME`` of the run.
+* ``progress.json``: per stage, the number of sessions and the first start (a run split over
+  several nights keeps its true provenance; the judge's calls are summed from the samples).
+
+Since format version 2 (Steps 6-7) both header sections also carry the harness and protocol
+sha256 and the Ollama server version; the judge section names the probe's perturbation and
+the digest of the captures it judged, which may come from another run (``--captures-from``,
+opened read-only by :func:`open_existing_run`).
 
 Every file is written atomically (0600, a temporary file, ``fsync``, ``os.replace``), so an
 interruption leaves either the old file or the new one. A process lock (``flock``) keeps two
@@ -22,6 +29,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import stat
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
@@ -31,7 +39,7 @@ from src.evaluation.generation import UsageProblem, prepare_review_dir, write_pr
 from src.evaluation.ragas_capture import Capture
 
 RUN_FORMAT: Final = "local-code-rag/ragas-run"
-RUN_VERSION: Final = 1
+RUN_VERSION: Final = 2
 SECTIONS: Final = ("generation", "judge")
 
 
@@ -109,6 +117,47 @@ def ensure_section(run: Path, section: str, current: Mapping[str, object]) -> No
         return
     manifest[section] = dict(current)
     write_private(path, json.dumps(manifest, indent=1, sort_keys=True) + "\n")
+
+
+def open_existing_run(directory: Path, forbidden_roots: Sequence[Path]) -> Path:
+    """Another run directory, read-only (``--captures-from``): it must exist, be private
+    (0700, a plain directory, outside both repositories) and hold a stage-1 header."""
+    target = directory.absolute()
+    resolved = target.resolve()
+    for root in forbidden_roots:
+        if resolved.is_relative_to(root.resolve()):
+            raise UsageProblem(
+                "--captures-from must be outside this repository and the indexed one"
+            )
+    try:
+        info = target.lstat()
+    except FileNotFoundError:
+        raise UsageProblem("--captures-from does not exist") from None
+    if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+        raise UsageProblem("--captures-from is not a plain directory")
+    if info.st_mode & 0o077:
+        raise UsageProblem("--captures-from is not private (0700)")
+    if read_section(target, "generation") is None:
+        raise UsageProblem("--captures-from has no stage 1")
+    return target
+
+
+def begin_session(run: Path, stage: str, now: str) -> dict[str, object]:
+    """Count a new session of ``stage`` and keep the first start; returns the stage's entry."""
+    if stage not in SECTIONS:
+        raise ValueError(f"unknown stage {stage!r}")
+    progress = _read(run / "progress.json") or {}
+    entry = progress.get(stage)
+    current = dict(entry) if isinstance(entry, dict) else {"sessions": 0, "first_started_utc": now}
+    current["sessions"] = int(str(current.get("sessions", 0))) + 1
+    progress[stage] = current
+    write_private(run / "progress.json", json.dumps(progress, indent=1, sort_keys=True) + "\n")
+    return current
+
+
+def read_progress(run: Path, stage: str) -> dict[str, object]:
+    entry = (_read(run / "progress.json") or {}).get(stage)
+    return dict(entry) if isinstance(entry, dict) else {}
 
 
 def read_section(run: Path, section: str) -> dict[str, object] | None:

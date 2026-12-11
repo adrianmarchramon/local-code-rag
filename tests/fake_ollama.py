@@ -120,7 +120,19 @@ class FakeOllama:
 
             def do_POST(self) -> None:
                 body = json.loads(self.rfile.read(int(self.headers["content-length"])) or b"{}")
-                if self.path == "/api/show":
+                if self.path == "/api/show" and str(body.get("model", "")).startswith("nomic"):
+                    reply = {  # the embedder's own card, as its recipe expects (Phase 3)
+                        "parameters": "",
+                        "model_info": {
+                            "general.architecture": "nomic-bert",
+                            "nomic-bert.context_length": 2048,
+                            "nomic-bert.embedding_length": fake.dimension,
+                        },
+                        "details": {"parent_model": "", "family": "nomic-bert"},
+                        "capabilities": ["embedding"],
+                    }
+                    self._send(200, json.dumps(reply).encode())
+                elif self.path == "/api/show":
                     reply = {
                         "parameters": f"num_ctx {fake.num_ctx}",
                         "model_info": {

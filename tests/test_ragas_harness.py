@@ -29,6 +29,7 @@ from synthetic_generation_repo import FILES, SMALL_BUDGET, IndexedRepo, index_re
 from src.errors import (
     ExternalNetworkAccessError,
     GenerationTimeoutError,
+    InvalidResponseError,
     JudgeOutputError,
     JudgeTimeoutError,
     JudgeUnavailableError,
@@ -40,15 +41,19 @@ from src.evaluation.generation_golden import GenerationQuestion
 from src.evaluation.judge import JudgeCall, JudgeCallLog, JudgeOutcome
 from src.evaluation.key_test import code_hashes
 from src.evaluation.ragas_capture import Capture, capture, contexts_for, strip_footer
-from src.evaluation.ragas_metrics import SampleRow
+from src.evaluation.ragas_metrics import SampleRow, row_for
+from src.evaluation.ragas_protocol import VARIANT_NAME, perturb_contexts
+from src.evaluation.ragas_provenance import HARNESS_FILES, captures_sha256, harness_sha256
 from src.evaluation.ragas_references import Reference
 from src.evaluation.ragas_scoring import MetricScorer, Sample
 from src.evaluation.ragas_state import (
     HeaderMismatch,
     RunLocked,
+    begin_session,
     ensure_section,
     load_capture,
     open_run_dir,
+    read_progress,
     run_lock,
     save_capture,
 )
@@ -417,17 +422,18 @@ def _judging(
     violations: Callable[[], int] = lambda: 0,
     deadline: float | None = None,
     clock: Callable[[], float] | None = None,
+    perturb: Callable[[Sequence[str]], tuple[str, ...]] | None = None,
 ) -> tuple[list[SampleRow], bool]:
     references = {i: Reference(i, (f"{SENTINEL} fact one.", "fact two.")) for i in ("q1", "q2")}
     questions = {"q1": _question("q1"), "q2": _question("q2", "holdout", "es")}
     if clock is None:
         return ragas_eval.run_judging(
             captured, questions_by_id=questions, references=references, scorers=scorers,
-            log=log, violations=violations, run=run, deadline=deadline,
+            log=log, violations=violations, run=run, deadline=deadline, perturb=perturb,
         )  # fmt: skip
     return ragas_eval.run_judging(
         captured, questions_by_id=questions, references=references, scorers=scorers,
-        log=log, violations=violations, run=run, deadline=deadline, clock=clock,
+        log=log, violations=violations, run=run, deadline=deadline, clock=clock, perturb=perturb,
     )  # fmt: skip
 
 
@@ -705,3 +711,223 @@ def test_the_stages_write_only_inside_the_run_directory(
     assert new
     assert all(p.is_relative_to(run) for p in new)
     assert not any(home.rglob("*"))
+
+
+# --- Steps 6-7 (B2): retry, probe perturbation, provenance across sessions, harness hash ------
+
+
+def test_a_generation_timeout_is_retried_once_and_counted(
+    indexed: IndexedRepo, tmp_path: Path
+) -> None:
+    run = _run(tmp_path)
+    (item,), fake = _generate(indexed, run, [GenerationTimeoutError("deadline"), "Kelvin [1]."])
+    assert (item.exclusion, item.attempts, fake.calls) == (None, 2, 2)
+    assert row_for(item, {}).to_dict()["attempts"] == 2
+
+    run2 = open_run_dir(tmp_path / "run2", [ROOT])
+    (failed,), fake = _generate(indexed, run2, [GenerationTimeoutError("deadline")])
+    assert (failed.exclusion, failed.attempts, fake.calls) == ("generation_error", 2, 2)
+    (again,), fake = _generate(indexed, run2, ["Kelvin [1]."])  # resume: never retried again
+    assert (again.exclusion, again.attempts, fake.calls) == ("generation_error", 2, 0)
+
+    run3 = open_run_dir(tmp_path / "run3", [ROOT])
+    (other,), fake = _generate(indexed, run3, [InvalidResponseError("bad")])
+    assert (other.exclusion, other.attempts, fake.calls) == ("generation_error", 1, 1)
+
+
+def test_the_probe_perturbation_reaches_the_metrics(indexed: IndexedRepo, tmp_path: Path) -> None:
+    run, captured = _captures(indexed, tmp_path)
+    log = JudgeCallLog()
+    plain, perturbed = Scorer("faithfulness", log), Scorer("faithfulness", log)
+    _judging(run, captured[:1], [plain], log)
+    other = open_run_dir(tmp_path / "probe", [ROOT])
+    _judging(other, captured[:1], [perturbed], log, perturb=perturb_contexts)
+
+    assert len(plain.samples[0].contexts) > 1
+    assert perturbed.samples[0].contexts == tuple(reversed(plain.samples[0].contexts))
+
+
+def test_calls_are_kept_per_sample_and_sum_the_same_across_sessions(
+    indexed: IndexedRepo, tmp_path: Path
+) -> None:
+    run, captured = _captures(indexed, tmp_path)
+    calls = (JudgeOutcome.OK, JudgeOutcome.OK, JudgeOutcome.TIMEOUT)
+
+    def total(directory: Path) -> dict[str, int]:
+        summed: dict[str, int] = {}
+        for path in sorted((directory / "judge").glob("*.json")):
+            for key, value in json.loads(path.read_text())["calls"].items():
+                summed[key] = summed.get(key, 0) + value
+        return summed
+
+    log = JudgeCallLog()
+    _judging(run, captured, [Scorer("faithfulness", log, 0.5, calls)], log)
+
+    split = open_run_dir(tmp_path / "split", [ROOT])
+    ticks = iter([0.0, 0.0, 0.1, 10.0, 10.0, 10.0])
+    first, _ = _judging(split, captured, [Scorer("faithfulness", log, 0.5, calls)], log,
+                        deadline=5.0, clock=lambda: next(ticks))  # fmt: skip
+    assert len(first) == 1
+    resumed = JudgeCallLog()  # a new process: a new log
+    _judging(split, captured, [Scorer("faithfulness", resumed, 0.5, calls)], resumed)
+
+    assert total(run) == total(split) == {"ok": 4, "timeout": 2}
+
+
+def test_sessions_are_counted_and_the_first_start_is_kept(tmp_path: Path) -> None:
+    run = _run(tmp_path)
+    assert begin_session(run, "judge", "2026-12-12T01:00:00+00:00")["sessions"] == 1
+    second = begin_session(run, "judge", "2026-12-13T01:00:00+00:00")
+    assert second == {"sessions": 2, "first_started_utc": "2026-12-12T01:00:00+00:00"}
+    assert read_progress(run, "generation") == {}
+    assert oct((run / "progress.json").stat().st_mode & 0o777) == "0o600"
+
+
+def test_the_harness_hash_moves_with_any_listed_file(tmp_path: Path) -> None:
+    for relative in HARNESS_FILES:
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / relative).write_bytes((ROOT / relative).read_bytes())
+    assert harness_sha256(tmp_path) == harness_sha256(ROOT)
+    (tmp_path / "src" / "unlisted.py").write_text("x = 1\n")
+    assert harness_sha256(tmp_path) == harness_sha256(ROOT)
+    for relative in ("src/evaluation/ragas_capture.py", "src/ollama_client.py", "uv.lock"):
+        changed = tmp_path / relative
+        original = changed.read_bytes()
+        changed.write_bytes(original + b"\n")
+        assert harness_sha256(tmp_path) != harness_sha256(ROOT), relative
+        changed.write_bytes(original)
+
+
+def test_the_captures_digest_binds_the_captures(indexed: IndexedRepo, tmp_path: Path) -> None:
+    run, _ = _captures(indexed, tmp_path)
+    before = captures_sha256(run, ["q1", "q2"])
+    assert captures_sha256(run, ["q1", "q2"]) == before
+    path = run / "gen" / "q1.json"
+    path.write_text(path.read_text().replace("Kelvin", "Celsius"))
+    assert captures_sha256(run, ["q1", "q2"]) != before
+    assert captures_sha256(run, ["q1", "q2", "q3"]) != before
+
+
+def test_the_stage_one_header_names_harness_protocol_and_server(tmp_path: Path) -> None:
+    run = _run(tmp_path)
+    header = {"harness_sha256": "a" * 64, "protocol_sha256": "b" * 64, "ollama_version": "0.34.0"}
+    ensure_section(run, "generation", header)
+    with pytest.raises(HeaderMismatch, match="differs: harness_sha256, ollama_version"):
+        ensure_section(run, "generation", {**header, "harness_sha256": "c" * 64,
+                                           "ollama_version": "0.35.0"})  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        (["--probe"], "--probe needs --captures-from"),
+        (["--probe", "--captures-from", "SOURCE", "--ids", "q1"], "--probe needs --captures-from"),
+        (["--probe", "--captures-from", "SOURCE", "--judge-seed", "7"], "--probe needs"),
+        (["--captures-from", "MISSING"], "--captures-from does not exist"),
+        (["--captures-from", "OPEN"], "--captures-from is not private"),
+        (["--captures-from", "EMPTY"], "--captures-from has no stage 1"),
+        (["--captures-from", "RUN"], "--captures-from must be another run directory"),
+    ],
+)
+def test_the_cli_validates_the_rejudge_before_loading_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: list[str], message: str
+) -> None:
+    _keep_env(monkeypatch)
+    source = open_run_dir(tmp_path / "source", [ROOT])
+    ensure_section(source, "generation", {"golden_sha256": "x"})
+    run = open_run_dir(tmp_path / "run", [ROOT])
+    ensure_section(run, "generation", {"golden_sha256": "x"})
+    opened = tmp_path / "open"
+    opened.mkdir(mode=0o755)
+    os.chmod(opened, 0o755)  # noqa: S103  # deliberately not private: it must be refused
+    empty = open_run_dir(tmp_path / "empty", [ROOT])
+    names = {"SOURCE": source, "MISSING": tmp_path / "missing", "OPEN": opened,
+             "EMPTY": empty, "RUN": run}  # fmt: skip
+    argv = [str(names.get(a, a)) for a in extra]
+    out = io.StringIO()
+
+    code = ragas_eval.main(
+        ["judge", "--run-dir", str(run), "--record", str(tmp_path / "r.json"), *argv], stdout=out
+    )
+
+    assert code == 2
+    assert message in out.getvalue()
+    assert not (tmp_path / "r.json").exists()
+
+
+@pytest.fixture
+def many(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[IndexedRepo]:
+    """A synthetic repository with more snippets than the variant's top 8."""
+    files = {
+        f"src/rates/rate_{i}.py": f'def rate_{i}(weight):\n    """Rate {i} of a parcel."""\n'
+        f"    return weight * {i + 1}\n"
+        for i in range(10)
+    }
+    yield from index_repo(tmp_path, monkeypatch, files=files)
+
+
+def test_the_declared_variant_file_injects_eight_snippets(many: IndexedRepo) -> None:
+    before = (code_hashes(ROOT / "src" / "generation"), code_hashes(ROOT / "src" / "retrieval"))
+    spec = parse_variant(ragas_eval.DEFAULT_VARIANT.read_bytes())
+    assert (spec.name, dict(spec.retrieval), dict(spec.generation)) == (
+        VARIANT_NAME,
+        {"top_n": 8},
+        {"context_tokens": 3200},
+    )
+    retrieval, generation = resolve(spec)
+    assert (retrieval.mode.value, retrieval.top_n, generation.context_tokens) == ("vector", 8, 3200)
+    assert effective_settings_sha256(retrieval, generation) != effective_settings_sha256(
+        *resolve(BASELINE)
+    )
+    pipeline = build_retriever(many.loaded.index, many.nodes, settings=retrieval)
+
+    def injected(
+        index: VectorStoreIndex,
+        nodes: Sequence[BaseNode],
+        query: str,
+        language: str | None = None,
+        *,
+        filters: RetrievalFilter | None = None,
+    ) -> RetrievalReport:
+        return pipeline.run(query, language=language, filters=filters)
+
+    variant, baseline = FakeLLM(), FakeLLM()
+    answer_question(
+        many.loaded.index, many.nodes, "rate of a parcel", llm=variant, retriever=injected,
+        settings=dataclasses.replace(generation, model="fake-llm"),
+    )  # fmt: skip
+    answer_question(
+        many.loaded.index, many.nodes, "rate of a parcel", llm=baseline,
+        settings=dataclasses.replace(GenerationSettings.from_config(), model="fake-llm"),
+    )  # fmt: skip
+
+    assert len(variant.prompts[0].snippets) == 8
+    assert len(baseline.prompts[0].snippets) == 5
+    assert "RETRIEVAL_TOP_N" not in os.environ
+    assert before == (
+        code_hashes(ROOT / "src" / "generation"),
+        code_hashes(ROOT / "src" / "retrieval"),
+    )
+
+
+@pytest.mark.parametrize("name", ["OPENAI_API_KEY", "LANGSMITH_API_KEY", "HF_ENDPOINT"])
+def test_the_rejudge_path_refuses_a_hostile_environment_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    _keep_env(monkeypatch)
+    monkeypatch.setenv(name, f"{SENTINEL}")
+    source = open_run_dir(tmp_path / "source", [ROOT])
+    ensure_section(source, "generation", {"golden_sha256": "x"})
+    out = io.StringIO()
+
+    code = ragas_eval.main(
+        ["judge", "--run-dir", str(tmp_path / "probe"), "--captures-from", str(source),
+         "--probe", "--record", str(tmp_path / "noise.json")],
+        stdout=out,
+    )  # fmt: skip
+
+    assert code == 10
+    assert name in out.getvalue()
+    assert SENTINEL not in out.getvalue()
+    assert not (tmp_path / "probe").exists()
+    assert not (tmp_path / "noise.json").exists()

@@ -57,6 +57,7 @@ class Capture:
     seconds: float
     prompt_eval_count: int | None
     eval_count: int | None
+    attempts: int  # 2 after the one retry of a generation timeout (owner's F7-C5)
     response: str = field(repr=False)
     contexts: tuple[str, ...] = field(repr=False)
 
@@ -105,6 +106,8 @@ def capture(
     prompt: Prompt | None,
     completion: Completion | None,
     nodes_by_id: Mapping[str, BaseNode],
+    *,
+    attempts: int = 1,
 ) -> Capture:
     """One question's stage-1 record (see the module docstring)."""
     exclusion: str | None = None
@@ -140,6 +143,7 @@ def capture(
         seconds=result.seconds,
         prompt_eval_count=result.prompt_eval_count,
         eval_count=result.eval_count,
+        attempts=attempts,
         response=response,
         contexts=contexts,
     )

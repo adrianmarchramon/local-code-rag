@@ -43,7 +43,7 @@ def _capture(
     return Capture(
         id=qid, split=split, lang=lang, kind="explain", status=status, error=None,
         complete=complete, warnings=warnings, snippets=5, omitted=0, exclusion=exclusion,
-        seconds=1.0, prompt_eval_count=10, eval_count=5,
+        seconds=1.0, prompt_eval_count=10, eval_count=5, attempts=1,
         response=f"{SENTINEL} answer", contexts=(f"{SENTINEL} context",),
     )  # fmt: skip
 

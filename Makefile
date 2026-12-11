@@ -259,6 +259,15 @@ ragas-judge: ## OWNER, real index: RAGAS stage 2 (RAGAS_JUDGE_FLAGS needs --run-
 	@test -n '$(RAGAS_INHIBIT)' || echo 'warning: systemd-inhibit not found: keep the machine awake' >&2
 	@$(RAGAS_INHIBIT) $(UV_RUN) python -m src.evaluation.ragas_eval judge $(RAGAS_JUDGE_FLAGS)
 
+# Steps 6-7: numbers in, numbers out. Offline, read-only on the records, under the network
+# guard; no index, no Ollama, no ragas. The protocol's thresholds have no option.
+.PHONY: ragas-compare ragas-report
+ragas-compare: ## Compare the baseline, variant and probe records by the protocol (section 21)
+	@$(UV_RUN) python -m src.evaluation.ragas_eval compare $(RAGAS_COMPARE_FLAGS)
+
+ragas-report: ## Write eval/ragas_report.md from the records (derived, deterministic)
+	@$(UV_RUN) python -m src.evaluation.ragas_eval report $(RAGAS_REPORT_FLAGS)
+
 # --- API (Phase 6, Steps 1-5) -----------------------------------------------------------------
 # Loopback only (API_HOST 127.0.0.1, API_PORT 8000); the verified index and the model are loaded
 # once at start-up; no reload. Settings are API_* variables; API_FLAGS takes --log-level only.

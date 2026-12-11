@@ -25,7 +25,7 @@ from src.evaluation.ragas_metrics import SampleRow, aggregates
 from src.evaluation.ragas_scoring import METRIC_HALF, METRICS
 
 RECORD_FORMAT: Final = "local-code-rag/ragas-record"
-RECORD_VERSION: Final = 1
+RECORD_VERSION: Final = 2
 
 
 class RecordExists(UsageProblem):

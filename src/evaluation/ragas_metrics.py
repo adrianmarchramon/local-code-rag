@@ -50,6 +50,7 @@ class SampleRow:
     warnings: tuple[str, ...]
     exclusion: str | None
     outcomes: Mapping[str, MetricOutcome] = field(default_factory=dict)
+    attempts: int = 1
 
     def to_dict(self) -> dict[str, object]:
         return {
@@ -62,6 +63,7 @@ class SampleRow:
             "complete": self.complete,
             "warnings": list(self.warnings),
             "exclusion": self.exclusion,
+            "attempts": self.attempts,
             "metrics": {
                 name: self.outcomes[name].to_dict() for name in METRICS if name in self.outcomes
             },
@@ -80,6 +82,7 @@ def row_for(item: Capture, outcomes: Mapping[str, MetricOutcome]) -> SampleRow:
         warnings=item.warnings,
         exclusion=item.exclusion,
         outcomes=dict(outcomes),
+        attempts=item.attempts,
     )
 
 
@@ -101,6 +104,7 @@ def aggregate(rows: Sequence[SampleRow]) -> dict[str, object]:
     return {
         "samples": len(rows),
         "judged": len(judged),
+        "retried": sum(1 for r in rows if r.attempts > 1),
         "excluded": dict(sorted(exclusions.items())),
         "metrics": metrics,
     }
