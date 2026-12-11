@@ -372,6 +372,8 @@ def test_document_names_the_phase7_targets_formats_modules_and_causes() -> None:
         "`make ragas-check`",
         "`ragas-generate`",
         "`ragas-judge`",
+        "`ragas-compare`",
+        "`ragas-report`",
         "`RAGAS_DO_NOT_TRACK=true`",
         f"`{ragas_references.FORMAT}`",
         f"`{ragas_record.RECORD_FORMAT}`",
@@ -383,6 +385,7 @@ def test_document_names_the_phase7_targets_formats_modules_and_causes() -> None:
     modules = (
         "ragas_references", "judge", "ragas_env", "ragas_capture", "ragas_variant",
         "ragas_state", "ragas_scoring", "ragas_eval", "ragas_metrics", "ragas_record",
+        "ragas_protocol", "ragas_stats", "ragas_compare", "ragas_report", "ragas_provenance",
     )  # fmt: skip
     for module in modules:
         assert f"`{module}.py`" in text, module

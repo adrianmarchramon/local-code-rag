@@ -2930,6 +2930,7 @@ Steps 1–5 build a local, reproducible evaluation of the assistant with the fou
 | The upload time of `instructor` 1.18.0 (one JSON read, the owner's OK) | 2026-12-09 18:55:41 | pypi.org | One HTTP GET of public metadata |
 | B0: second rehearsal (PyPI JSON of 35 packages, `uv lock` on throwaway copies, 52 MB cache deleted) | 2026-12-11 10:00:57–10:00:59 | pypi.org, files.pythonhosted.org | Package names and versions |
 | B0 (OK #1): `uv lock`, then `uv sync --locked` (about 63 MB of wheels) | 10:02:49–10:03:08 | pypi.org, files.pythonhosted.org | Package names and versions |
+| Steps 6–7: the real model on a synthetic repository (generation speed, judge seed and permutation), under `strace` | 2026-12-11 11:39–11:59 | none (loopback only; 0 DNS) | Nothing |
 | Everything else: loopback only; every run on synthetic data, the spikes inside `bwrap --unshare-net` | 2026-12-04/11 | none | Nothing |
 
 **21.11 Battery at the end of Steps 1–5** [M], 2026-12-11, 10:52–11:07 UTC, with sleep inhibited
@@ -2951,7 +2952,196 @@ Steps 1–5 build a local, reproducible evaluation of the assistant with the fou
 
 **21.12 Next**
 
-- TODO(next turn): the statistical protocol (paired deltas, bootstrap, the criterion for "improvement" with its date), the judge-noise probe, `ragas-report` and `ragas-compare`, the owner's guide for the real batches. No real batch runs before it is written here.
+- The statistical protocol, the probe, `ragas-compare` and `ragas-report` are in 21.13 (Steps 6–7).
+- TODO(user): the owner's runs, in the order of 21.13, only after the owner commits 21.13; then the closure of the phase.
+
+**21.13 The pre-registered protocol (Steps 6–7)** — fixed on 2026-12-11 at 15:00 UTC, before any real run; the owner commits it before measuring
+
+*Steps 6 and 7, applied.*
+
+- **One declared change.** With a 7B judge and 18 questions, a difference means something only when one dial moves between two arms that share everything else: the same index, golden file, references, judge, harness and protocol (the comparison checks each, 21.13 "comparability").
+  - Declaring it before measuring keeps the numbers from choosing the hypothesis.
+  - Each extra variant would be another chance of a false "improvement".
+- **What the interval can say.** The bootstrap resamples these 18 questions, so its interval speaks of them, not of every question this corpus could get.
+  - With a per-question Δ standard deviation of 0.10–0.30, its half-width is about 0.046–0.139 [E: 1.96·SD/√18]: it can show a large, consistent change, but not a small one.
+  - The holdout is already spent (19.8), so no fresh confirmation exists.
+  - The judge is the generating model (self-evaluation) without human calibration: the numbers measure agreement with this judge, not truth.
+  - Generation and judge are deterministic, so repeating a run gives the same numbers. The probe measures how sensitive the judge is to its seed, not sampling error.
+- **What each metric points to** (as hypotheses for later work, never acted on in this phase):
+  - context recall and precision → retrieval (`top_n`, budget, ranking, chunking);
+  - faithfulness → grounding of the answer (prompt, model);
+  - answer relevancy → whether the answer addresses the question; an abstention scores ≈ 0 here, whether it is right or wrong.
+
+*Hypothesis and variant.*
+
+- Declared on 2026-12-04 (21.3): with more snippets and fewer omitted, context recall rises and faithfulness does not fall.
+- The variant file is `eval/ragas_variant_topn8_ctx3200.json` (`local-code-rag/ragas-variant` v1, name `topn8-ctx3200`): `retrieval.top_n` 8 and `generation.context_tokens` 3200. Everything else is the frozen baseline (`8428bafe…`).
+- The variant is not adopted, whatever the verdict (F7-P1); adopting it would be another decision and would repeat the Phase 5 key test.
+- The phase closes with the verdict that comes out, `inconclusive` included, with its cause (F7-C3).
+
+*The rule* (owner's F7-C1, 2026-12-11, and the regression answer of the same day; code: `ragas_protocol.py`, `decide`).
+
+- **Estimand.** The mean paired difference, variant minus baseline, over the 18 eligible questions valid in both arms.
+- **Metrics.** Primary `context_recall`; guardrail `faithfulness`; descriptive only: `context_precision` (computed over a different k in each arm, 5 against 8) and `answer_relevancy`.
+- **Interval.** 95 % percentile bootstrap, nearest rank, resampling questions with replacement: 10,000 draws, seed 20261204, values rounded to 6 decimals (`ragas_stats.py`).
+- **Threshold of a metric.** `max(0.05, noise)`, where the noise comes from the probe. At least 15 of the 18 pairs must be valid in the primary and in the guardrail.
+- **Verdicts.** Exclusive, evaluated in this order:
+  1. `inconclusive`: fewer than 15 valid pairs in the primary or the guardrail, or the noise of either unmeasured;
+  2. `regression`: the guardrail's Δ is below minus its threshold, or the primary's Δ is at or below minus its threshold with the upper bound of its interval below 0;
+  3. `improvement`: the primary's Δ is at or above its threshold, with the lower bound of its interval above 0;
+  4. `no_demonstrated_improvement`: anything else.
+- **Pairs, NaN and exclusions.**
+  - A pair is valid when the metric has a finite value in both arms. NaN is never imputed.
+  - Lost pairs are counted by arm and cause: the capture exclusions `generation_error` and `no_context`; the NaN causes of 21.5; `not_judged`.
+- **Abstentions and cut answers.** They are judged and stay in the population.
+  - The comparison reports each arm's population (answered, abstained, cut) and the transitions between arms (for example `answered -> abstained`).
+  - A sensitivity analysis on the pairs answered in both arms is descriptive only.
+- **Reliability flag.** A metric is flagged unreliable when more than 0.20 of the eligible questions lack a valid value in either arm. The flag is descriptive; only the minimum-pairs rule changes the verdict.
+- **Ceiling.** When the baseline's mean primary is 0.90 or more, the comparison and the report say that there is little room to rise; the rule does not change.
+
+*The noise probe* (owner's F7-C2).
+
+- **Questions.** The first 3 eligible dev questions in the golden file's order, a rule fixed blind.
+- **Method.** Their baseline captures are judged again (`judge --captures-from <baseline run> --probe`) on `faithfulness` and `context_recall`, with the judge seed 7 and everything else equal.
+- **Noise.** For each metric, the mean absolute difference from the baseline over the probe pairs valid in both. A probe metric without a valid pair makes the comparison `inconclusive`.
+- **Why the seed** [M], 2026-12-11, 11:44–11:59 UTC: the real judge on 2 synthetic samples, faithfulness and recall.
+  - Seed 7 instead of 42 changed 1 of 6 judge outputs; reversing the contexts changed 4 of 6.
+  - Neither changed any of the 4 scores.
+  - By the owner's rule (another seed changes something → the seed probe, F7-P6 literally), the probe uses the seed.
+  - The noise is expected to be near 0, which leaves the threshold at 0.05.
+  - The reversed-context method (`perturb_contexts`) stays implemented and tested, but is not the protocol's.
+
+*Deadline risk of the variant* (hole 6).
+
+- **Measured** [M] on a synthetic repository, idle machine, 2026-12-11 11:39–11:44 UTC:
+  - baseline prompt: 1,693 tokens, first token after 102.7 s (17.2 tok/s);
+  - variant prompt: 2,985 tokens (311 from the prefix cache), first token after 170.6 s (15.7 tok/s), 8 snippets, none omitted.
+  - That leaves a margin of 2.1× under the 360 s deadline.
+- **Estimated** [E] for a real 4,000-token variant prompt: ≈ 255 s at 15.7 tok/s, but ≈ 590 s at the 6.8 tok/s of 17.7, past the deadline.
+- **Consequences.**
+  - A variant cannot change deadlines (allow-list, 21.6).
+  - The owner runs the batches on an idle machine.
+  - A generation timeout is retried once, at once, before judging, the same in both arms, and counted (`attempts`, F7-C5). A capture saved with an error is never retried on resume.
+  - A second timeout is a lost pair in that arm (`generation_error`); with fewer than 15 valid pairs the verdict is `inconclusive`.
+
+*Comparability* (`ragas_compare.py`, exit 13 naming the part, fail-closed). Before any statistic, the comparison checks:
+
+- the format and version of each record, and that none is partial;
+- these fields are equal between the arms: corpus HEAD, node digest, frozen fingerprint, sha256 of the retrieval baseline, golden file and references, judge configuration and digest, `ragas` version, model and embedder digests, Ollama version, harness hash, protocol sha256 and version;
+- every run started after the protocol's time;
+- the baseline carries the effective-settings hash of the frozen defaults, and the variant that of `resolve(eval/ragas_variant_topn8_ctx3200.json)`;
+- the same ordered questions;
+- the probe is the protocol's: same captures, same arm, the judge differing only by seed 7, and the protocol's questions.
+
+The harness hash covers `src/errors.py`, `src/evaluation/generation.py`, `src/evaluation/generation_golden.py`, `src/evaluation/judge.py`, `src/evaluation/ragas_adapter.py`, `src/evaluation/ragas_capture.py`, `src/evaluation/ragas_env.py`, `src/evaluation/ragas_eval.py`, `src/evaluation/ragas_metrics.py`, `src/evaluation/ragas_protocol.py`, `src/evaluation/ragas_provenance.py`, `src/evaluation/ragas_record.py`, `src/evaluation/ragas_references.py`, `src/evaluation/ragas_scoring.py`, `src/evaluation/ragas_state.py`, `src/evaluation/ragas_variant.py`, `src/indexing/embeddings.py`, `src/ollama_client.py`, `src/settings.py`, `uv.lock`.
+
+*Order of the owner's runs:*
+
+1. baseline: `ragas-generate`, then `ragas-judge`;
+2. probe: `ragas-judge` with `--captures-from` the baseline run and `--probe`;
+3. variant: `ragas-generate` with `--variant`, then `ragas-judge`;
+4. `make ragas-compare` and `make ragas-report`.
+
+The records are `eval/ragas_record_baseline.json`, `eval/ragas_record_noise.json` and `eval/ragas_record_topn8_ctx3200.json` (versioned, precedent `retrieval_baseline_v2`; read only through `compare` and `report`, which never print the holdout per ID). `eval/ragas_report.md` is derived and regenerable.
+
+*Forbidden after seeing numbers:*
+
+- changing anything in this subsection: the thresholds, the seeds, the number of draws, the metric roles or the probe rule. That would change the protocol's sha256, and the comparison refuses the records.
+- editing the references (`d4ab34d6…`, recorded in every record);
+- adding variants or hypotheses;
+- repeating or dropping single samples, or deleting a record to run an arm again;
+- reading the holdout per ID;
+- adopting the variant.
+
+*Formats.* Run state and record are version 2:
+
+- the run header names the harness, the protocol and the Ollama version; the judge section also names the perturbation and the digest of the captures;
+- `progress.json` keeps the sessions and the first start of each stage;
+- each `judge/<id>.json` keeps its calls by outcome, so a run split across sessions sums the same as one run straight through (tested).
+- New modules: `ragas_protocol.py`, `ragas_stats.py`, `ragas_compare.py`, `ragas_report.py` and `ragas_provenance.py`; new targets `make ragas-compare` (`RAGAS_COMPARE_FLAGS`) and `make ragas-report` (`RAGAS_REPORT_FLAGS`), offline, under the network guard, without the index, Ollama or `ragas`.
+
+*Verified before measuring* [M], 2026-12-11.
+
+- **`make check`.** 2,589 passed (2,487 at the start of the turn). `make check-fingerprint` ✔ (`8428bafe…`).
+- **Hermetic rehearsal** (`tests/test_ragas_rehearsal.py`, 22.6 s, in `make check`). It drives the owner's order through the `make` targets, on a synthetic repository with the fake Ollama:
+  - the baseline judge cut by `--max-hours 0` (exit 1) and resumed: two sessions in the record;
+  - the probe, then the variant;
+  - `ragas-compare`: the verdict `inconclusive`, because only 4 pairs exist;
+  - `ragas-report`: the same bytes twice;
+  - refused: the arms swapped (13) and an existing record (2).
+  - The sentinel is in no output, record or report; the holdout ID is in neither the comparison nor the report; nothing is written under the temporary `HOME`.
+- **Network.** The rehearsal and the compare/report tests ran inside `bwrap --unshare-net` under `strace -f -e trace=network` (15:03 UTC):
+  - 2,786 calls, all to the fake Ollama on `127.0.0.1`;
+  - 0 DNS, no other destination;
+  - 15 urllib3 `::1` probes (11.7);
+  - no listener outside loopback afterwards.
+- **Fresh interpreter.** `compare` and `report` run under the guard with 0 attempts. They load neither `ragas`, LangChain, `openai` nor `instructor`, write nothing under `HOME`, and a hostile environment and a `.env` in the working directory have no effect. The rejudge path refuses `OPENAI_*`, `LANGSMITH_*` and `HF_*` by name (exit 10).
+- **Mutation check.** 16 defences were removed one at a time, and every removal makes a test fail:
+  - the protocol constants against this subsection;
+  - the verdict order and the minimum of 15 pairs (with literal numbers);
+  - each arm under the code's protocol, partial records, the probe's questions;
+  - the holdout filter, the bootstrap seed, the headline only from the verdict;
+  - the generation retry, the calls per sample, the sessions and the first start across resumes;
+  - `uv.lock` in the harness hash.
+  - The protocol hash among the shared parts is redundant with the per-arm check, so removing it alone changes nothing.
+- **Exit codes through `make`.** `make` exits 2 whenever a recipe fails. The CLI's own code is the `Error N` of make's last line and the `RESULT` line, and the owner's guide reads it there.
+- **Finding, from before this phase; no network involved.**
+  - With `ALL_PROXY=socks5://…` in the environment, any import of `ollama` (through `src/ollama_client.py`, so every CLI) stops with an `ImportError`. `ollama/__init__.py:68` builds a default client that reads the proxies and needs `socksio`.
+  - It fails closed: no connection, no content in the traceback. Its exit code is 1, the same as "incomplete".
+  - An `http://` proxy has no effect: the project's clients use `trust_env=False`, and that default client is never used.
+  - The owner's guide therefore requires no proxy variables.
+
+The protocol, exactly as `PROTOCOL` in the code (a test fails if they differ); its sha256 is `49823237e436459e591fd30440417d64417b18d07e55feb721c6faca291c0529`:
+
+<!-- protocol:begin -->
+```json
+{
+  "version": 1,
+  "fixed_utc": "2026-12-11T15:00:00Z",
+  "hypothesis": {
+    "declared_utc": "2026-12-04",
+    "variant": "topn8-ctx3200",
+    "expect": "context_recall up, faithfulness not down"
+  },
+  "estimand": "mean paired difference, variant minus baseline, over the eligible questions",
+  "primary": "context_recall",
+  "guardrail": "faithfulness",
+  "descriptive": [
+    "context_precision",
+    "answer_relevancy"
+  ],
+  "min_effect": 0.05,
+  "min_pairs": 15,
+  "ci_level": 0.95,
+  "bootstrap": {
+    "method": "percentile, nearest rank",
+    "unit": "question",
+    "resamples": 10000,
+    "seed": 20261204
+  },
+  "decimals": 6,
+  "verdict_order": [
+    "inconclusive",
+    "regression",
+    "improvement",
+    "no_demonstrated_improvement"
+  ],
+  "ceiling": 0.9,
+  "nan_unreliable_share": 0.2,
+  "probe": {
+    "questions": 3,
+    "rule": "the first eligible dev questions in the golden file's order",
+    "metrics": [
+      "faithfulness",
+      "context_recall"
+    ],
+    "method": "seed",
+    "seed": 7,
+    "noise": "mean absolute difference from the baseline over the probe pairs valid in both"
+  }
+}
+```
+<!-- protocol:end -->
 
 ## Appendix: Evidence and reproduction
 
