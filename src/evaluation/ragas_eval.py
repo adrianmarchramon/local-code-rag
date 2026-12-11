@@ -20,7 +20,8 @@
 Start-up, in this order: JSON logging with the third-party loggers contained; the inherited
 environment checked (``OPENAI_*``, ``LANGCHAIN_*``, ``LANGSMITH_*``, ``HF_*`` refused); the private
 run directory (0700, outside both repositories); the run's own ``HOME``, ``XDG_*``, ``HF_HOME``
-and ``RAGAS_DO_NOT_TRACK=true``; the network guard, entered once, in the main thread, for the
+and ``RAGAS_DO_NOT_TRACK=true``; ``configure_local_models()`` (LlamaIndex's globals pinned, its
+optional LangChain bridge blocked); the network guard, entered once, in the main thread, for the
 whole run (library functions never enter it: under pytest the autouse guard is the one); the
 run lock. Nothing here prints or logs a question, a reference, an answer, a context or a judge
 output.
@@ -334,8 +335,11 @@ def main(argv: Sequence[str] | None = None, *, stdout: TextIO | None = None) -> 
         return _fail(out, EXIT_USAGE, error)
     except ConfigurationError as error:
         return _fail(out, EXIT_CONFIGURATION, error)
+    from src.settings import configure_local_models
+
     with NetworkGuard(allowed_hosts=allowed) as guard:
         try:
+            configure_local_models()  # LlamaIndex's globals pinned; its LangChain bridge blocked
             with run_lock(run):
                 if args.command == "generate":
                     code = _generate(args, run, repo, rules, out)

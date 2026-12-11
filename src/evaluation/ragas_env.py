@@ -51,6 +51,8 @@ THIRD_PARTY_LOGGERS: Final = (
     "tqdm",
     "urllib3",
 )
+# Loggers whose names do not start with a package name (ragas names its tenacity loggers so).
+THIRD_PARTY_NAME_PREFIXES: Final = ("TENACITYRetry",)
 WITHHELD: Final = "third-party log message withheld (it may carry evaluation content)"
 FILTER_NAME: Final = "local-code-rag-third-party"
 
@@ -115,7 +117,9 @@ class ThirdPartyFilter(logging.Filter):
     """Withhold the message, arguments and exception of third-party records (keep the rest)."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if record.name.split(".", 1)[0] in THIRD_PARTY_LOGGERS:
+        if record.name.split(".", 1)[0] in THIRD_PARTY_LOGGERS or record.name.startswith(
+            THIRD_PARTY_NAME_PREFIXES
+        ):
             record.msg = WITHHELD
             record.args = ()
             record.exc_info = None

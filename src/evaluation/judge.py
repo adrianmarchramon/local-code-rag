@@ -55,10 +55,12 @@ JUDGE_SYSTEM: Final = (
     "schema you are given, and nothing else."
 )
 EXPECTED_DIGEST_PREFIX: Final = "e8af2b09"  # qwen2.5-coder-7b-rag, the frozen code model
-# Provisional values [E] (docs/decisions.md section 21), derived from the prompt sizes measured
-# in the preparation and the speeds of section 20.5; re-derived after the real-model run.
+# Values [E] (docs/decisions.md section 21): the largest judge prompt measured with ragas 0.4.4
+# (context recall with 8 snippets of the p50 size of 17.7: about 3,700 tokens) at the slow
+# prompt evaluation of 17.7 (6.8 tok/s) is about 550 s; first token 1.2 times that. The total
+# is the largest generation deadline. Revisited with the speeds of the real-model integration.
 DEFAULT_NUM_PREDICT: Final = 1024
-DEFAULT_FIRST_TOKEN_TIMEOUT_S: Final = 480.0
+DEFAULT_FIRST_TOKEN_TIMEOUT_S: Final = 660.0
 DEFAULT_TOTAL_TIMEOUT_S: Final = 900.0
 
 

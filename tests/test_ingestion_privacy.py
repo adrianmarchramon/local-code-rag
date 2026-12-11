@@ -102,6 +102,7 @@ IMPORTS_UNDER_GUARD: tuple[str, ...] = (
     "src.evaluation.ragas_scoring",
     "src.evaluation.ragas_metrics",
     "src.evaluation.ragas_record",
+    "src.evaluation.ragas_adapter",
     # Phase 6 Steps 1-5 (appended): the web frameworks and the API package.
     "starlette",
     "fastapi",

@@ -76,6 +76,7 @@ SCAFFOLDED_MODULES: tuple[str, ...] = (
     "src.evaluation.ragas_scoring",
     "src.evaluation.ragas_metrics",
     "src.evaluation.ragas_record",
+    "src.evaluation.ragas_adapter",
 )
 
 

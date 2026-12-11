@@ -99,6 +99,7 @@ def test_an_already_imported_ragas_must_have_its_analytics_off(
         "datasets.load",
         "langsmith.client",
         "httpx",
+        "TENACITYRetry[generate]",
     ],
 )
 def test_third_party_records_are_withheld_even_at_debug(name: str) -> None:
