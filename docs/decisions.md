@@ -16,7 +16,7 @@
 | 2026-12-02/03 | 5: Generation (new candidates) | Golden v2, candidate 2 (partial answers) and candidate 3 (the 14B model), the budget pre-check, the owner's amendment of code mode, one calibration and the key test (section 19). Phase 5 closed: the key test of golden v2 passed (2026-12-03). |
 | 2026-12-03/04 | 6: API and UI (Steps 1–5) | Preparation, then the FastAPI service (loopback, NDJSON `/ask`, opt-in `/index`) and the Streamlit chat, with their tests, a mutation check, a real loopback integration and a network audit (section 20). |
 | 2026-12-04 | 6: API and UI (Steps 6–7 and closure) | The traceability of the sources, the self-hosted `/docs`, the complete application on a synthetic repository, the owner's A7 and key test (section 20). Phase 6 closed: all seven Definition of Done items ✔ (20.9). |
-| 2026-12-04/05 | 7: RAGAS evaluation (Steps 1–5) | In progress: the references (owner, complete), the local judge, the two-stage harness, the numeric record, built and tested without `ragas`; the dependency waits for 2026-12-10 (section 21). |
+| 2026-12-04/11 | 7: RAGAS evaluation (Steps 1–5) | The owner's references, the local judge, the RAGAS adapter, the two-stage harness and the numeric record, tested with fakes and with the real model on a synthetic repository; no real batch yet (section 21). Steps 6–7 and the closure are planned. |
 
 ## 0. How to read this document
 
@@ -2775,12 +2775,13 @@ It never prints a buffer, a line or a socket path. Anything else counts as a fin
 ## 21. Phase 7 — RAGAS evaluation (Steps 1–5)
 
 Steps 1–5 build a local, reproducible evaluation of the assistant with the four RAGAS metrics and the frozen model as the judge, on the path the API serves (`answer_question`), without changing what is evaluated [D: rag_phase7.md Steps 1–5]. Code:
-- `src/evaluation/`: `ragas_references.py` (Step 3), `judge.py` and `ragas_env.py` (Step 4), `ragas_capture.py`, `ragas_variant.py`, `ragas_state.py`, `ragas_scoring.py` and `ragas_eval.py` (Step 5, the CLI), `ragas_metrics.py` and `ragas_record.py` (Steps 2 and 5);
-- additive changes to shared files: an optional `format` in `StreamRequest` (`src/ollama_client.py`) and the typed errors of Phase 7 (`src/errors.py`);
+- `src/evaluation/`: `ragas_references.py` (Step 3), `judge.py`, `ragas_env.py` and `ragas_adapter.py` (Step 4, the only module that imports `ragas`), `ragas_capture.py`, `ragas_variant.py`, `ragas_state.py`, `ragas_scoring.py` and `ragas_eval.py` (Step 5, the CLI), `ragas_metrics.py` and `ragas_record.py` (Steps 2 and 5);
+- additive changes to shared files: an optional `format` in `StreamRequest` (`src/ollama_client.py`), the typed errors of Phase 7 (`src/errors.py`), and LlamaIndex's optional LangChain imports blocked in `configure_local_models` (`src/settings.py`, 21.6);
+- the dependency group `eval` (`ragas==0.4.4`) inside `default-groups`, with nine new packages pinned in `constraint-dependencies` (21.7);
 - `eval/ragas_references.example.json` (synthetic, versioned); `make ragas-check`, `ragas-generate` and `ragas-judge`; `RAGAS_DO_NOT_TRACK=true` exported by the `Makefile`;
 - tests: `tests/test_ragas_*.py`, the fake Ollama `tests/fake_ollama.py`.
 
-**Status: in progress.** Steps 1–5 are built and tested without `ragas`; the dependency (`uv add --group eval ragas==0.4.4`), the RAGAS adapter, the real-model integration and the audit with `ragas` installed wait for 2026-12-10 (21.3, B0). Nothing under `src/generation/`, `src/retrieval/` or `eval/` changed (except the new example file): `make check-fingerprint` still gives `8428bafe…`. No real batch runs before the statistical protocol is fixed here (`TODO(next turn)`, 21.11).
+**Status: Steps 1–5 done** (2026-12-11). `ragas` 0.4.4 is installed; the four metrics run with the local judge, verified against a fake Ollama and with the real model on a synthetic repository. No real batch has run: the statistical protocol comes first (21.12). Nothing under `src/generation/`, `src/retrieval/` or `eval/` changed (except the new example file): `make check-fingerprint` still gives `8428bafe…`. No real batch runs before the statistical protocol is fixed here (`TODO(next turn)`, 21.12).
 
 **21.1 Why measure with numbers (Step 1, applied)**
 
@@ -2820,6 +2821,10 @@ Steps 1–5 build a local, reproducible evaluation of the assistant with the fou
 | F7-G4 | A NaN cause `metric_undefined` (NaN by the metric's own definition after good judge calls); the judge keeps `num_ctx` 16384 (no model reload between the stages) | Same |
 | Judge path | Through `StreamRequest(format=…)` and `OllamaStreamClient`, not `OllamaHttpClient.generate`: `ollama` 0.6.3 cannot send `truncate:false`, so a prompt over the window would be cut silently | Same |
 | B0 | Wait until 2026-12-10 rather than relax the 14-day rule or move `rich` (21.7) | Same |
+| OK #1 | `ragas==0.4.4` in the group `eval`, the nine pins of 21.7, `uv.lock` identical to the rehearsal | 2026-12-11 |
+| LangChain bridge | Block LlamaIndex's optional LangChain imports in `configure_local_models` (21.6), so the processes that serve the frozen configuration stay the ones verified; the other command-line tools, which do not call it, are accepted as they are and documented (21.9) | Same |
+| Judge deadlines | First token 660 s, total 900 s, output 1,024 tokens [E] (21.7), revisited with the integration | Same (not blocking) |
+| OK #2 | One real-model integration on a synthetic repository (two questions, the four metrics) under `strace` | Same |
 | References | Written by the owner: 18 of 18, 3–5 sentences each (median 4), sha256 `d4ab34d6…`; `make ragas-check` OK (complete) | 2026-12-05 |
 
 **21.4 Policies (approved 2026-12-04)**
@@ -2862,7 +2867,12 @@ Steps 1–5 build a local, reproducible evaluation of the assistant with the fou
   - `verify()` checks that the model is local, sized as configured and has the digest prefix `e8af2b09` (exit 13 otherwise);
   - one call, no retry (with temperature 0 and a fixed seed a retry repeats the failure). Outcomes: `ok`; `timeout` (`JudgeTimeoutError`, 40); `invalid_json`, `schema`, `cut` (`JudgeOutputError`, 42); `unavailable` (`JudgeUnavailableError`, 11: the run stops and stays resumable); a prompt over the window stops the run (41);
   - every call is logged with numbers only (`JudgeCallLog`).
-- **The environment** (`src/evaluation/ragas_env.py`): the inherited variables are checked first; then the run's own `RAGAS_DO_NOT_TRACK=true`, `TQDM_DISABLE`, Hugging Face offline, and `HOME`, `XDG_*`, `HF_HOME` in `<run>/runtime` (after `src.config` is imported, since it reads `HOME` at import); an already imported `ragas` must have its analytics off. A filter on the root handlers withholds the message, arguments and exception of every third-party record.
+- **The adapter** (`src/evaluation/ragas_adapter.py`):
+  - `JudgeLLM` implements `InstructorBaseRagasLLM`: the metric's response model gives the JSON schema, the judge answers it and pydantic validates it (a violation is `judge_schema`); `agenerate` runs inline, one call at a time, no thread;
+  - `RecipeEmbedding` implements `BaseRagasEmbedding` over the project's `OllamaEmbeddingAdapter` (`nomic-embed-text`, its verified digest, `truncate=False`, `retries=0`), with the query prefix on both sides;
+  - `build_scorers` is the single factory of the four metrics, each with the judge (and the embedder for answer relevancy) passed explicitly; RAGAS itself refuses a metric without them (`ValueError`), and a static test forbids `evaluate`, `llm_factory`, `embedding_factory`, LangChain and `openai` anywhere in `src/` and `ragas` outside the adapter.
+- **LlamaIndex and LangChain** (`src/settings.py`): with LangChain installed (a RAGAS dependency), `resolve_embed_model` imports LlamaIndex's LangChain bridge and `resolve_llm` imports `langchain_core`, both optional. `configure_local_models` marks the bridge unimportable and holds `langchain_core` and `langchain` unimportable while it sets LlamaIndex's globals; the optional imports fail as they did before the `eval` group, and RAGAS still imports LangChain where it needs it. The API, `make ask` and the RAGAS command line call it first.
+- **The environment** (`src/evaluation/ragas_env.py`): the inherited variables are checked first; then the run's own `RAGAS_DO_NOT_TRACK=true`, `TQDM_DISABLE`, Hugging Face offline, and `HOME`, `XDG_*`, `HF_HOME` in `<run>/runtime` (after `src.config` is imported, since it reads `HOME` at import); an already imported `ragas` must have its analytics off. A filter on the root handlers withholds the message, arguments and exception of every third-party record, including RAGAS's `TENACITYRetry[…]` loggers, whose names are not under `ragas`.
 - **Stage 1** (`generate`): golden v2 parsed, the corpus HEAD checked, the verified index loaded once, the fingerprint compared with `eval/generation_frozen_v2.json` (13 on a mismatch); each eligible question through `answer_question`, `is_current()` between questions. Captured per question:
   - the contexts, `neutralize(node.get_content())[0]` per snippet in `[n]` order (measured: equal to the prompt's text 5/5, the raw text 4/5 with special-token look-alikes), each checked literally in `Prompt.user`;
   - the shown answer without its footer, the footer recomputed with `footer(judge(prompt, completion), len(prompt.omitted))` and removed only as an exact suffix;
@@ -2885,20 +2895,27 @@ Steps 1–5 build a local, reproducible evaluation of the assistant with the fou
 | Variants (A3.3) | `bm25`/top 3 and `hybrid`/top 4 injected without environment; the code fingerprint unchanged; its retrieval part does not see an injected retriever |
 | Guard (A3.4) | Threads, `asyncio` and `nest_asyncio` blocked and recorded; through `anyio` the block arrives inside an `ExceptionGroup` |
 | B0 rehearsal (2026-12-04 18:11–18:12 UTC) | `ragas==0.4.4` adds 34 packages (about 58 MB of wheels: `scipy`, `scikit-network`, `openai`, `langchain*`, `langsmith`, `langgraph`, `datasets`, `instructor`…); in the export, `ragas` is in the default groups and absent from `--no-default-groups --group api` and `--group ui`. 9 new packages are younger than 14 days; the consistent set at least 14 days old needs `instructor` 1.17.0, which requires `rich<15` and would move the locked `rich` 15.0.0 (used by `chromadb` and `typer`) to 14.3.4. `instructor` 1.18.0 (2026-11-26) allows `rich<16` and is 14 days old on 2026-12-10 |
-| Judge deadlines [E], provisional | The largest judge prompt (recall or the NLI of faithfulness, with every context) is about 3.1k tokens with the baseline and 4.5k with the variant; at 16.6–6.8 tok/s of prompt evaluation (20.5, 17.7) that is 190–660 s. First token 480 s, total 900 s (the largest generation deadline), output 1,024 tokens. TODO(2026-12-10): measure the calls and prompt sizes with `ragas` installed, with 5 and 8 contexts, and re-derive |
-| Cost per question [E] | 14–47 min (generation and judge, 11 calls); N = 18: 4.3–14.1 h per pass. TODO(2026-12-10): with 9 calls (`strictness=1`) |
+| B0, second rehearsal (2026-12-11 10:00–10:01 UTC) and installation | 34 new packages, none younger than 14 days once nine are pinned (`langchain` 1.5.2, `langchain-core` 1.8.5, `langchain-openai` 1.8.5, `langgraph` 1.2.24, `langgraph-sdk` 0.4.14, `langsmith` 0.16.2, `openai` 3.60.0, `uuid-utils` 0.19.0, `zstandard` 0.25.0; `instructor` 1.18.0 is 14 days old); no locked version moves; `uv.lock` identical to the rehearsal, 187 packages; the environment grows by 215 MB. `uv add` refused while `default-groups` named `eval` before the group existed, so the group was written as rehearsed and installed with `uv lock` and `uv sync --locked` |
+| `import ragas` in a fresh interpreter, analytics off, temporary `HOME` | 0 guard violations; `strace`: urllib3's `::1` probe only; 0 files written; RAGAS's analytics thread starts at import but sends nothing |
+| LlamaIndex's LangChain bridge (before the block) | Resolving an embedder imported 1,147 more modules (`langchain*`, `langsmith`, `openai`, `opentelemetry`, `aiohttp`, `tiktoken`…), 1.4–2.1 s; no connection, thread or file, also with a hostile environment, inside `bwrap --unshare-net`. After the block: none of them in the whole serving path (a synthetic index, retrieval and `answer_question`) |
+| Judge calls and prompt sizes with `ragas` 0.4.4 (fake Ollama, synthetic text of the sizes of 17.7) | 9 judge calls per sample with 5 snippets, 12 with 8 (faithfulness 2, answer relevancy 1, precision 1 per snippet, recall 1), plus 2 embeddings; about 14,000 prompt tokens per sample with 5 snippets and 20,000 with 8; the largest prompt is context recall, about 3,000 and 3,700 tokens |
+| Judge deadlines [E] | The largest prompt at the slow prompt evaluation of 17.7 (6.8 tok/s) takes about 550 s: first token 660 s (1.2 times), total 900 s (the largest generation deadline), output 1,024 tokens. The integration (below) stayed far from them: no call timed out |
+| Real-model integration (`tests/test_ragas_integration.py`, 2026-12-11 10:31–10:52 UTC, synthetic repository, 2 questions, CPU, `qwen2.5-coder-7b-rag` as generator and judge) | Setup 9 s; stage 1: 185 s; stage 2: 1,033 s (715 s for the first question, 314 s for the second, the templates' prefixes cached by Ollama); 18 judge calls, 18 usable, 0 NaN; per metric, first and second question: faithfulness 245 and 75 s, answer relevancy 47 and 9 s, context precision 212 and 133 s, context recall 210 and 97 s. Both stages under `strace`: loopback only (127.0.0.1:11434), 0 DNS, 0 findings; 0 files under `HOME` |
+| Cost per question [E] | Judge only, 14,000 prompt tokens and about 1,200 output tokens: 18–44 min with 5 snippets, 25–61 min with 8 (16.6–6.8 tok/s in, 4.7–2.1 out); N = 18: about 6–14 h for the baseline and 8–19 h for the variant, without prompt caching (not measured) |
 
 **21.8 Tests, mutation checks and audit** [M]
 
-- `make check`: 2,472 passed (2,311 at the start of the phase).
-- Mutation check on a throwaway copy: removing the reference control-character check, the eligibility check, the inherited-environment check (and its order), the third-party log filter, the unchanged generation payload, the judge digest check, `neutralize` in the contexts, the footer strip, the `ExceptionGroup` handling, the guard count, `metric_undefined`, the mean over valid values, the no-overwrite rule, the holdout filter, the judge resume, `is_current`, the header check and the variant allow-list: 19 of 19 make a test fail; the unmutated copy passes.
+- `make check`: 2,487 passed (2,311 at the start of the phase).
+- Mutation check on a throwaway copy: removing the reference control-character check, the eligibility check, the inherited-environment check (and its order), the third-party log filter, the unchanged generation payload, the judge digest check, `neutralize` in the contexts, the footer strip, the `ExceptionGroup` handling, the guard count, `metric_undefined`, the mean over valid values, the no-overwrite rule, the holdout filter, the judge resume, `is_current`, the header check and the variant allow-list: 19 of 19 make a test fail; the unmutated copy passes. After B0, the LangChain bridge block, `langchain_core` held during configuration, `strictness=1`, the query prefix, the judge in every metric and the `TENACITYRetry` filter: 6 of 6.
 - A fresh interpreter under the guard imports the ten Phase 7 modules: 0 violations, neither `ragas`, LangChain nor `openai` loaded, 0 files written under `HOME`; `strace`: urllib3's `::1` probe only.
-- TODO(2026-12-10): the audit with `ragas` installed (criterion 5: fake Ollama, `strace`, `bwrap --unshare-net`, `ss`, telemetry, hostile environment) and the real-model integration on a synthetic repository.
+- The judge stage as the command line starts it (inherited environment checked, the run's own `HOME`, `ragas` imported, the four metrics against a fake Ollama inside the sandbox), in a fresh interpreter under `bwrap --unshare-net` and `strace`: loopback only, 0 guard violations, 0 files under the private and the inherited `HOME`, analytics off. With `OPENAI_*`, `LANGCHAIN_*`, `LANGSMITH_*` or `HF_*` set it stops before importing `ragas` (exit 10, 0 network calls); with hostile proxies, an external `OLLAMA_HOST` and a `.env` it runs unchanged, loopback only.
+- The real-model integration on a synthetic repository (21.7): the four metrics on both questions, every value in [0, 1], the judge digest `e8af2b09…` in the record; `generate` and `judge` under `strace`: loopback only, no DNS, nothing written under `HOME`.
 
 **21.9 Deviations and limitations**
 
 - From `rag_phase7.md`: `answer_question` instead of `run_pipeline` (`:136`, which skips the question check, the budget, the verdict, the footer and the mode) and no `build_index` (`:176-183`); JSON references instead of YAML; no `results.csv` with content (`:190`); the collections API instead of `ragas.metrics` and `evaluate()` (both deprecated in 0.4.4); no `langchain-ollama`.
 - Declared choices: `strictness=1`; the footer excluded from the judged text; the query prefix (`search_query: `) on both sides of answer relevancy; the judge through the streaming client with a fixed system prompt; the cause `metric_undefined`.
+- The other command-line tools (`make index`, `search`, `retrieve`, `eval-retrieval`, `ablation`, `eval-generation`, `key-test`) do not call `configure_local_models`, so they still load LangChain through LlamaIndex when they open the index (no connection measured); accepted by the owner. RAGAS starts its analytics thread at import even with `RAGAS_DO_NOT_TRACK=true` (nothing sent, measured).
 - Limits: the judge is the model that generates (self-evaluation bias); a 7B judge on CPU; n = 18 (12 dev, 6 holdout, the holdout already spent in 19.8): every comparison is indicative; no human calibration of the judge; NaN reported, never imputed.
 
 **21.10 Network log**
@@ -2910,11 +2927,30 @@ Steps 1–5 build a local, reproducible evaluation of the assistant with the fou
 | Preparation, spike S-B: `ragas` 0.4.4 in a throwaway venv (624 MB, deleted at 16:13:08) | 16:10:51–16:11:09 | Same | Same |
 | Steps 1–5: RAGAS v0.4.4 source (collections metrics, base classes) | 16:54:35–16:56:00 | raw.githubusercontent.com, github.com | HTTP GETs of public pages |
 | Steps 1–5: B0 rehearsal (PyPI JSON of 34 packages, `uv lock` on throwaway copies, 52 MB cache deleted) | 18:11:50–18:12:18 | pypi.org, files.pythonhosted.org | Package names and versions |
-| Everything else: loopback only; every run on synthetic data, the spikes inside `bwrap --unshare-net` | 2026-12-04/05 | none | Nothing |
+| The upload time of `instructor` 1.18.0 (one JSON read, the owner's OK) | 2026-12-09 18:55:41 | pypi.org | One HTTP GET of public metadata |
+| B0: second rehearsal (PyPI JSON of 35 packages, `uv lock` on throwaway copies, 52 MB cache deleted) | 2026-12-11 10:00:57–10:00:59 | pypi.org, files.pythonhosted.org | Package names and versions |
+| B0 (OK #1): `uv lock`, then `uv sync --locked` (about 63 MB of wheels) | 10:02:49–10:03:08 | pypi.org, files.pythonhosted.org | Package names and versions |
+| Everything else: loopback only; every run on synthetic data, the spikes inside `bwrap --unshare-net` | 2026-12-04/11 | none | Nothing |
 
-**21.11 Next**
+**21.11 Battery at the end of Steps 1–5** [M], 2026-12-11, 10:52–11:07 UTC, with sleep inhibited
 
-- From 2026-12-10 (this turn): the B0 rehearsal again and `uv add --group eval` (owner's OK); `src/evaluation/ragas_adapter.py`; the call and size measurement with `ragas`; the judge deadlines re-derived; the real-model integration (owner's OK); the audit with `ragas`; the closure battery; the Handoff Phase 7, Steps 1–5.
+| Check | Result |
+|---|---|
+| Corpus | `5c288080…`, 0 changes, before and after |
+| `eval/` | The 16 files of the preparation (`eval/questions.yaml` removed by the owner) have the same sha256 before and after; new: `ragas_references.example.json` (versioned) and `ragas_references.json` (git-ignored) |
+| `git diff` under `src/generation/`, `src/retrieval/` | Empty (exit code only) |
+| `make check-fingerprint` | ✔ before and after; `8428bafe…` |
+| `uv lock --check` | OK, 187 packages |
+| `make check` | 2,487 passed |
+| `make test-corpus` | 18 passed |
+| `make audit-reranker` | OK |
+| `make verify-local` | OK |
+| `make test-integration` | 33 passed, 585 s (the RAGAS integration of 21.7, run at 10:31–10:52 with the same code, not repeated) |
+| The real index, loaded read-only | Generation `1fa485b5`, 658 nodes, `0ddc4d1a`, `is_current` True; LangChain not loaded |
+| Listening on 8000, 8501, 8765 at the end | none |
+
+**21.12 Next**
+
 - TODO(next turn): the statistical protocol (paired deltas, bootstrap, the criterion for "improvement" with its date), the judge-noise probe, `ragas-report` and `ragas-compare`, the owner's guide for the real batches. No real batch runs before it is written here.
 
 ## Appendix: Evidence and reproduction
