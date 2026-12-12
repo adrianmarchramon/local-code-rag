@@ -17,6 +17,7 @@
 | 2026-12-03/04 | 6: API and UI (Steps 1–5) | Preparation, then the FastAPI service (loopback, NDJSON `/ask`, opt-in `/index`) and the Streamlit chat, with their tests, a mutation check, a real loopback integration and a network audit (section 20). |
 | 2026-12-04 | 6: API and UI (Steps 6–7 and closure) | The traceability of the sources, the self-hosted `/docs`, the complete application on a synthetic repository, the owner's A7 and key test (section 20). Phase 6 closed: all seven Definition of Done items ✔ (20.9). |
 | 2026-12-04/11 | 7: RAGAS evaluation (Steps 1–5) | The owner's references, the local judge, the RAGAS adapter, the two-stage harness and the numeric record, tested with fakes and with the real model on a synthetic repository; no real batch yet (section 21). Steps 6–7 and the closure are planned. |
+| 2026-12-11/12 | 7: RAGAS evaluation (Steps 6–7 and closure) | The protocol fixed and committed before measuring, the comparison and the report, the owner's runs and the verdict `no_demonstrated_improvement`; the variant not adopted (section 21). Phase 7 closed: all seven Definition of Done items ✔ (21.20). |
 
 ## 0. How to read this document
 
@@ -212,6 +213,7 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 | Phase 6 preparation and Steps 1–5: documentation reads, PyPI resolutions and the `api` and `ui` dependency groups (owner's OKs); every operation, its time and its size in 20.8 | 2026-12-03/04 | fastapi.tiangolo.com, docs.streamlit.io, uvicorn.dev, starlette.dev, pypi.org, files.pythonhosted.org | HTTP GETs and package names and versions; no repository data | 6 / section 20 | [M] |
 | Phase 6 closure: npm and jsDelivr metadata of `swagger-ui-dist`, one Swagger UI documentation read, then `make provision-docs-ui` (OK #3: 1,920,795 B, two files, sha256 verified); at run time loopback only | 2026-12-04 10:56:30–14:14:09Z | registry.npmjs.org, data.jsdelivr.com, swagger.io, cdn.jsdelivr.net | HTTP GETs for a public package's metadata and files; no repository data | 6 / 20.8 | [M] |
 | Phase 7 preparation and Steps 1–5: public documentation and source reads, PyPI metadata, two throwaway resolutions and one throwaway install (deleted); every operation in 21.10 | 2026-12-04 | pypi.org, files.pythonhosted.org, github.com, docs.ragas.io, raw.githubusercontent.com | HTTP GETs and package names and versions; no repository data | 7 / 21.10 | [M] |
+| Phase 7 Steps 6–7 and the closure: no download, installation or documentation read; at run time loopback to Ollama only (synthetic measurements, the rehearsal, the battery); the owner's runs on the real index, filtered with `scripts.net_audit`: loopback only, 0 DNS | 2026-12-11/12 | none | Nothing | 7 / 21.10, 21.14 | [M], [U] |
 
 **3.4 Controls matrix**
 
@@ -274,7 +276,7 @@ TODO(user): Is a 4–5 minute answer acceptable for your demo? If not, which lev
 - Phase 2: Python is the only code language, so one tree-sitter grammar plus Markdown handling suffices. Fourteen `.py` files exceed 6 KiB and 8 exceed 8 KiB. At an assumed 3–4 bytes/token [E], 2048 tokens is about 6–8 KiB, so 8–14 Python files cannot be embedded whole and chunking is mandatory.
 - Phase 7: 109 loadable files and about 15.6k lines make a small, monolingual corpus. Re-indexing is cheap, but differences between retrieval methods may be hard to see.
 
-TODO(user): Which questions should the assistant answer well on this corpus to convince you? These seed `eval/questions.yaml`.
+Which questions should the assistant answer well on this corpus to convince the owner? Answered in Phase 7 (21.18): golden v2's questions, written by the owner (19.1), with the owner's references (21.3). `eval/questions.yaml` was removed.
 
 ## 5. Stack decisions
 
@@ -288,7 +290,7 @@ TODO(user): Which questions should the assistant answer well on this corpus to c
 | Chunking | Syntax-aware `CodeSplitter` (tree-sitter) | Cuts at function and class boundaries [D: rag_fundamentals.md §3], [D: rag_phase2.md Step 2] | Fixed-size splitting (rejected by the docs) | Planned, Phase 2 |
 | Hybrid search | Vector + BM25, fused with reciprocal rank fusion | Exact identifiers need lexical matching [D: rag_fundamentals.md §3], [D: rag_phase4.md "The Big Picture"] | Vector search only | Planned, Phase 4 |
 | Reranking | Cross-encoder `BAAI/bge-reranker-base` | Two-stage retrieval [D: rag_phase4.md "The Big Picture"] | No reranker | Planned, Phase 4; the model download will be a new provisioning operation |
-| Evaluation | RAGAS, 4 metrics, local LLM as judge | Measure instead of guessing; a local judge keeps privacy [D: rag_phase7.md Step 4] | RAGAS default (OpenAI) judge, rejected as not local | Planned, Phase 7 |
+| Evaluation | RAGAS, 4 metrics, local LLM as judge | Measure instead of guessing; a local judge keeps privacy [D: rag_phase7.md Step 4] | RAGAS default (OpenAI) judge, rejected as not local | Done in Phase 7 (section 21): `ragas` 0.4.4 with the project's own adapters, the frozen model as the judge [M] |
 | API and UI | FastAPI + Streamlit | Serves the assistant; chat with citations [D: rag_phase6.md "The Big Picture"] | Gradio | Planned, Phase 6 |
 | Quality tooling | uv, ruff, mypy `--strict`, pytest, pre-commit, Makefile | Reproducible environment [D: rag_phase0.md Step 1] | — | Decided and verified (`make check`) [M] |
 
@@ -308,9 +310,10 @@ Update after Phase 2 Steps 1–2 (2026-11-25): chunking uses `tree-sitter` 0.26.
 | Ollama install date | TODO(user): on what date was Ollama installed? | — |
 | Sign-in status | Closed: never signed in [U] | No read-only CLI check exists |
 | Offline-test connectivity evidence | Closed [U] | Appendix A5 |
-| Corpus limitations | Small (109 loadable files), monolingual, prose-heavy, 8 duplicated files, DVC data absent | Revisit in Phases 1 and 7 |
-| Code mode correctness | Experimental by the owner's amendment (19.6): in the key test of golden v2, 8/9 code answers parse, but the owner judged 1/9 correct, with the 7B and with the 14B model (19.4) | Revisit with a larger local model or other hardware (Phase 7) |
-| Corpus after Phase 1 | 88 files / 491,997 B, deduplicated, without `deploy/model/` and `project_context/` (9.6); still small, and mostly prose and Python | Revisit in Phase 7 |
+| Corpus limitations | Small (109 loadable files), monolingual, prose-heavy, 8 duplicated files, DVC data absent | Revisited in Phase 1 (next row); in Phase 7, a known limit (21.18) |
+| Code mode correctness | Known limit (owner, 2026-12-12; 21.18). Experimental by the owner's amendment (19.6): in the key test of golden v2, 8/9 code answers parse, but the owner judged 1/9 correct, with the 7B and with the 14B model (19.4). Outside RAGAS in Phase 7 (F7-P5) | Not reopened by the plan; listed in the README's limits (Phase 8). A larger local model or other hardware would be the lever |
+| Corpus after Phase 1 | Known limit (owner, 2026-12-12; 21.18). 88 files / 491,997 B, deduplicated, without `deploy/model/` and `project_context/` (9.6); still small, and mostly prose and Python. Phase 7 compares on 18 questions | Not reopened by the plan; listed in the README's limits (Phase 8) |
+| Spanish queries and the model decision | Known limit (owner, 2026-12-12; 21.18). MRR@20 ES 0.6355 against EN 0.9000 with n = 5 (14.4); ES dev hit@5 0.6429 with `vector` (16.13). Phase 7 measured no other model, reranker or query translation; its baseline is lower in Spanish on all four metrics (recall 1.000 EN, 0.778 ES; n = 9 each; descriptive, 21.15) | Not reopened by the plan; listed in the README's limits (Phase 8). Query translation or a multilingual reranker or model would be the lever (14.4, F4-P8) |
 
 ## 7. Phase 1 — Ingestion filtering (Steps 1–3)
 
@@ -2772,16 +2775,18 @@ It never prints a buffer, a line or a socket path. Anything else counts as a fin
   - health checks on `/health`;
   - `/index` stays unpublished.
 
-## 21. Phase 7 — RAGAS evaluation (Steps 1–5)
+## 21. Phase 7 — RAGAS evaluation
 
-Steps 1–5 build a local, reproducible evaluation of the assistant with the four RAGAS metrics and the frozen model as the judge, on the path the API serves (`answer_question`), without changing what is evaluated [D: rag_phase7.md Steps 1–5]. Code:
+Phase 7 builds a local, reproducible evaluation of the assistant with the four RAGAS metrics and the frozen model as the judge, on the path the API serves (`answer_question`), without changing what is evaluated, and uses it once, with a protocol fixed before measuring, to test one declared change [D: rag_phase7.md Steps 1–7]. Code of Steps 1–5:
 - `src/evaluation/`: `ragas_references.py` (Step 3), `judge.py`, `ragas_env.py` and `ragas_adapter.py` (Step 4, the only module that imports `ragas`), `ragas_capture.py`, `ragas_variant.py`, `ragas_state.py`, `ragas_scoring.py` and `ragas_eval.py` (Step 5, the CLI), `ragas_metrics.py` and `ragas_record.py` (Steps 2 and 5);
 - additive changes to shared files: an optional `format` in `StreamRequest` (`src/ollama_client.py`), the typed errors of Phase 7 (`src/errors.py`), and LlamaIndex's optional LangChain imports blocked in `configure_local_models` (`src/settings.py`, 21.6);
 - the dependency group `eval` (`ragas==0.4.4`) inside `default-groups`, with nine new packages pinned in `constraint-dependencies` (21.7);
 - `eval/ragas_references.example.json` (synthetic, versioned); `make ragas-check`, `ragas-generate` and `ragas-judge`; `RAGAS_DO_NOT_TRACK=true` exported by the `Makefile`;
 - tests: `tests/test_ragas_*.py`, the fake Ollama `tests/fake_ollama.py`.
 
-**Status: Steps 1–5 done** (2026-12-11). `ragas` 0.4.4 is installed; the four metrics run with the local judge, verified against a fake Ollama and with the real model on a synthetic repository. No real batch has run: the statistical protocol comes first (21.12). Nothing under `src/generation/`, `src/retrieval/` or `eval/` changed (except the new example file): `make check-fingerprint` still gives `8428bafe…`. No real batch runs before the statistical protocol is fixed here (`TODO(next turn)`, 21.12).
+Code of Steps 6–7 (21.13): `ragas_protocol.py`, `ragas_stats.py`, `ragas_compare.py`, `ragas_report.py` and `ragas_provenance.py`; `make ragas-compare` and `make ragas-report`; the variant file `eval/ragas_variant_topn8_ctx3200.json`; the owner's records `eval/ragas_record_{baseline,noise,topn8_ctx3200}.json` and the report `eval/ragas_report.md`.
+
+**Status: Phase 7 closed** (2026-12-12). Steps 1–5 were done on 2026-12-11. The protocol (21.13) was fixed and committed before the owner's runs (21.14). The verdict is `no_demonstrated_improvement` (21.16), and the variant is not adopted. All seven Definition of Done items are ✔ (21.20). Nothing under `src/generation/` or `src/retrieval/` changed, and the earlier files of `eval/` are unchanged: `make check-fingerprint` still gives `8428bafe…`.
 
 **21.1 Why measure with numbers (Step 1, applied)**
 
@@ -2931,7 +2936,9 @@ Steps 1–5 build a local, reproducible evaluation of the assistant with the fou
 | B0: second rehearsal (PyPI JSON of 35 packages, `uv lock` on throwaway copies, 52 MB cache deleted) | 2026-12-11 10:00:57–10:00:59 | pypi.org, files.pythonhosted.org | Package names and versions |
 | B0 (OK #1): `uv lock`, then `uv sync --locked` (about 63 MB of wheels) | 10:02:49–10:03:08 | pypi.org, files.pythonhosted.org | Package names and versions |
 | Steps 6–7: the real model on a synthetic repository (generation speed, judge seed and permutation), under `strace` | 2026-12-11 11:39–11:59 | none (loopback only; 0 DNS) | Nothing |
-| Everything else: loopback only; every run on synthetic data, the spikes inside `bwrap --unshare-net` | 2026-12-04/11 | none | Nothing |
+| Steps 6–7: the owner's seven runs on the real index, each under `strace` and the aggregate filter (21.14) | 2026-12-11 16:44:12 – 2026-12-12 10:23:01 | none (loopback only; 0 DNS) | Nothing |
+| Closure: the owner's content scan (stdlib only) and the battery (21.19); no download, installation or documentation read | 2026-12-12 | none | Nothing |
+| Everything else: loopback only; every run on synthetic data, the spikes inside `bwrap --unshare-net` | 2026-12-04/12 | none | Nothing |
 
 **21.11 Battery at the end of Steps 1–5** [M], 2026-12-11, 10:52–11:07 UTC, with sleep inhibited
 
@@ -2950,10 +2957,11 @@ Steps 1–5 build a local, reproducible evaluation of the assistant with the fou
 | The real index, loaded read-only | Generation `1fa485b5`, 658 nodes, `0ddc4d1a`, `is_current` True; LangChain not loaded |
 | Listening on 8000, 8501, 8765 at the end | none |
 
-**21.12 Next**
+**21.12 Steps 6–7 and the closure**
 
-- The statistical protocol, the probe, `ragas-compare` and `ragas-report` are in 21.13 (Steps 6–7).
-- TODO(user): the owner's runs, in the order of 21.13, only after the owner commits 21.13; then the closure of the phase.
+- The statistical protocol, the probe, `ragas-compare` and `ragas-report`: 21.13 (fixed before measuring).
+- The owner's runs: 21.14; the results: 21.15; the verdict and the Step 6 cycle: 21.16; Step 7: 21.17.
+- What other phases left to Phase 7: 21.18; the closure battery: 21.19; the Definition of Done: 21.20; notes for Phase 8: 21.21.
 
 **21.13 The pre-registered protocol (Steps 6–7)** — fixed on 2026-12-11 at 15:00 UTC, before any real run; the owner commits it before measuring
 
@@ -3143,6 +3151,189 @@ The protocol, exactly as `PROTOCOL` in the code (a test fails if they differ); i
 ```
 <!-- protocol:end -->
 
+**21.14 The owner's runs** [U], 2026-12-11 16:44 – 2026-12-12 10:23 UTC, the real index
+
+**Procedure** (the owner's guide, Q3 in the appendix), in the owner's terminal, after the owner committed 21.13 (`99ff4ae`, 16:42:50 UTC):
+1. Preconditions:
+   - a clean tree, `make check-fingerprint` and `make ragas-check` (complete, `d4ab34d6…`);
+   - the API and the UI stopped, no proxy variable, and `scripts.net_audit ss 11434` OK;
+   - an idle machine on mains power; nothing updated between the arms.
+2. A private run directory, 0700, outside both repositories and not under `/tmp`.
+3. Each step under `strace -f -s 0 -e trace=network -o <dir>/<n>.strace`, then `uv run --locked --offline python -m scripts.net_audit strace <log>`:
+   1. `make ragas-generate RAGAS_GENERATE_FLAGS="--run-dir <dir>/baseline"`;
+   2. `make ragas-judge RAGAS_JUDGE_FLAGS="--run-dir <dir>/baseline --record eval/ragas_record_baseline.json --max-hours <h>"`;
+   3. `make ragas-judge RAGAS_JUDGE_FLAGS="--run-dir <dir>/probe --captures-from <dir>/baseline --probe --record eval/ragas_record_noise.json"`;
+   4. `make ragas-generate RAGAS_GENERATE_FLAGS="--run-dir <dir>/variant --variant eval/ragas_variant_topn8_ctx3200.json"`;
+   5. `make ragas-judge RAGAS_JUDGE_FLAGS="--run-dir <dir>/variant --record eval/ragas_record_topn8_ctx3200.json --max-hours <h>"`;
+   6. `make ragas-compare`;
+   7. `make ragas-report RAGAS_REPORT_FLAGS="--variant eval/ragas_record_topn8_ctx3200.json --noise eval/ragas_record_noise.json"`.
+4. Exit codes. The CLI's own code is in make's `Error N` and in the `RESULT` line (21.13):
+   - 0: done;
+   - 1 with `INCOMPLETE`: run the same command again to resume;
+   - 2: usage; 10: environment; 13: not comparable; 14: a blocked network attempt;
+   - 11, 12 and 30–42: infrastructure; run `make verify-local`, then the same command.
+
+Only aggregates left the owner's terminal: codes, `RESULT` lines, times, the filter's summary lines and the output of `ragas-compare` (aggregates, and dev per ID). No log, record, run directory or `strace` file left it.
+
+| Step | Exit | UTC | Duration | `RESULT` | Network (`net_audit`) |
+|---|---|---|---|---|---|
+| 1. Baseline, stage 1 | 0 | 12-11 16:44:12–17:16:58 | 32 min 46 s | stage 1 done | DNS 0; other destinations none; loopback only |
+| 2. Baseline, judge | 0 | 17:37:21–20:21:02 | 2 h 43 min 41 s | every selected question judged | Same |
+| 3. Probe | 0 | 22:38:56–22:59:41 | 20 min 45 s | every selected question judged; partial record (3 of 18, by design) | Same |
+| 4. Variant, stage 1 | 0 | 23:14:26–12-12 00:07:07 | 52 min 41 s | stage 1 done | Same |
+| 5. Variant, judge | 0 | 00:14:48–04:24:01 | 4 h 9 min 13 s | every selected question judged | Same |
+| 6. `ragas-compare` | 0 | 10:21:02–10:21:04 | 2 s | verdict computed: `no_demonstrated_improvement` | Same |
+| 7. `ragas-report` | 0 | 10:22:59–10:23:01 | 2 s | report written, sha256 `c1440caa48d2…` | Same |
+
+From the records' provenance (in the report):
+- each judge stage ran in one session;
+- judge calls: 152 for the baseline, 9 for the probe and 215 for the variant, all `ok`, with no timeout, invalid JSON or schema failure;
+- about 65 s per call with top 5 and 70 s with top 8 [E: duration / calls];
+- every provenance field the comparison checks is equal across the three records (harness `f7af4740…`, protocol `49823237…`, Ollama 0.34.0, `ragas` 0.4.4).
+
+**21.15 Results** [U], `make ragas-compare` in the owner's terminal, 2026-12-12; aggregates only
+
+| Metric (role) | Baseline (valid/n) | Variant (valid/n) | Pairs | Mean Δ | Median Δ | 95 % CI | Better / worse / equal | Lost |
+|---|---|---|---|---|---|---|---|---|
+| `context_recall` (primary) | 0.889 (18/18) | 0.889 (18/18) | 18 | +0.000 | +0.000 | [+0.000, +0.000] | 0 / 0 / 18 | none |
+| `faithfulness` (guardrail) | 0.751 (18/18) | 0.772 (18/18) | 18 | +0.020 | +0.000 | [−0.090, +0.124] | 6 / 3 / 9 | none |
+| `context_precision` (descriptive) | 0.620 (18/18) | 0.625 (18/18) | 18 | +0.005 | +0.000 | [+0.000, +0.015] | 1 / 0 / 17 | none |
+| `answer_relevancy` (descriptive) | 0.698 (18/18) | 0.733 (18/18) | 18 | +0.035 | +0.000 | [−0.019, +0.120] | 6 / 5 / 7 | none |
+
+- **NaN.** None, in any metric or arm. No sample was excluded before RAGAS, and no metric is flagged unreliable.
+- **Probe** (seed 7, the first 3 dev questions). The noise is 0.000 for `faithfulness` and 0.000 for `context_recall`, 3 pairs each, so both thresholds are 0.05.
+- **Populations.**
+  - Baseline: 16 answered (clean), 2 abstained. Variant: 17 answered, 1 abstained.
+  - One transition: abstained → answered.
+  - No answer in the cut or the warned population in either arm (an abstention takes precedence, 21.6).
+- **Sensitivity** (descriptive, the 16 questions answered in both arms): `context_recall` Δ +0.000, `faithfulness` Δ +0.026.
+- **Subgroups.** Δ (variant − baseline), descriptive only; under 10 questions is a small n.
+
+| Group | n | `faithfulness` | `answer_relevancy` | `context_precision` | `context_recall` |
+|---|---|---|---|---|---|
+| dev | 12 | +0.049 | +0.064 | +0.007 | +0.000 |
+| holdout | 6 | −0.037 | −0.023 | +0.000 | +0.000 |
+| EN | 9 | +0.114 | −0.019 | +0.010 | +0.000 |
+| ES | 9 | −0.074 | +0.089 | +0.000 | +0.000 |
+| explain | 9 | −0.005 | +0.014 | +0.010 | +0.000 |
+| identifier | 9 | +0.046 | +0.056 | +0.000 | +0.000 |
+
+- **The baseline by group** (descriptive; from `eval/ragas_report.md`):
+
+| Group | n | `faithfulness` | `answer_relevancy` | `context_precision` | `context_recall` |
+|---|---|---|---|---|---|
+| answered (clean) | 16 | 0.825 | 0.785 | 0.698 | 0.938 |
+| abstained | 2 | 0.167 | 0.000 | 0.000 | 0.500 |
+| EN | 9 | 0.845 | 0.833 | 0.750 | 1.000 |
+| ES | 9 | 0.657 | 0.563 | 0.491 | 0.778 |
+| explain | 9 | 0.733 | 0.665 | 0.565 | 0.889 |
+| identifier | 9 | 0.770 | 0.731 | 0.676 | 0.889 |
+| dev | 12 | 0.727 | 0.723 | 0.590 | 0.833 |
+| holdout | 6 | 0.801 | 0.649 | 0.681 | 1.000 |
+
+- **Per question.** Values per ID are for dev only: in the owner's session and in `eval/ragas_report.md`. The holdout is never shown per ID.
+
+**21.16 The verdict and the Step 6 cycle**
+
+- The rule of 21.13, applied in its order:
+  1. `inconclusive`? No: 18 valid pairs (at least 15) in the primary and in the guardrail, and the probe measured both.
+  2. `regression`? No: the guardrail's Δ (+0.020) is not below −0.05, and the primary's (+0.000) is not at or below −0.05.
+  3. `improvement`? No: the primary's Δ (+0.000) is under 0.05, and the lower bound of its interval (+0.000) is not above 0.
+  4. **`no_demonstrated_improvement`**. In `ragas-compare`'s words: "context_recall did not rise by 0.05 or more with an interval above 0".
+- The ceiling note did not apply: the baseline's recall, 0.889, is under 0.90.
+- **The cycle.**
+  - The hypothesis was declared on 2026-12-04 (21.3).
+  - The protocol was fixed on 2026-12-11 at 15:00 UTC. The owner committed it at 16:42:50 UTC (`99ff4ae`), with the variant (`770004e`) and the harness (`05b4773`).
+  - The first run started at 16:44:12 UTC, and then came the verdict.
+  - **The variant is not adopted** (F7-P1). The served configuration stays the frozen defaults (`8428bafe…`), and the phase closes with this verdict (F7-C3).
+- After the numbers, nothing changed and nothing was added: no threshold, no reference (`d4ab34d6…`), no variant and no repeated sample.
+
+**21.17 What the numbers say, and what they do not (Step 7)**
+
+- **Retrieval half.** Recall was identical in all 18 pairs: three more snippets and twice the budget never changed the judge's verdict on any reference statement.
+  - Precision moved in 1 pair of 18. Average precision does not change when the snippets added at the end are judged not useful.
+  - Every statement that recall misses at the baseline belongs to a Spanish question: recall is 1.000 in English and 0.778 in Spanish (21.15). So English had no room to rise, and all the room was in Spanish.
+  - [H] What this points to, as a hypothesis only: the missing statements are not lost between rank 5 and rank 8. They may lie past rank 8 for Spanish queries (the gap of 14.4 and 16.13), or be statements the judge attributes to no snippet. This was not tested, and nothing was acted on (21.13).
+- **Generation half.** Faithfulness and answer relevancy moved in both directions per question (6/3/9 and 6/5/7). Both intervals include 0, so no change is demonstrated, in either direction.
+  - Most of both means comes from one question: the dev question on which the baseline abstained and the variant answered. It adds +0.697 to the sum of answer relevancy's Δ and +0.286 to faithfulness's.
+  - Without it, the mean Δ over the other 17 is about −0.004 for answer relevancy and +0.005 for faithfulness [E: from the report's rounded values].
+  - Its recall is 0 in both arms: no snippet supported any of its reference statements, and the variant's answer has a faithfulness of 0.286. Answer relevancy rewards answering, not being right.
+  - [H] On that question, the baseline's abstention was the grounded behaviour. RAGAS cannot tell, and the owner did not review it.
+- **Abstentions.** These questions are answerable, but an abstention is only a miss when the snippets hold the answer.
+  - At the baseline, the two abstentions have a mean recall of 0.500 (21.15).
+  - Recall and precision do not read the answer, so abstentions only touch faithfulness and answer relevancy.
+- **Languages.** The baseline is lower in Spanish on all four metrics, with 9 questions each (21.15). The variant moved faithfulness +0.114 in English and −0.074 in Spanish: opposite directions at a small n, descriptive only.
+- **The probe** gave 0.000, as 21.13 expected: on these 3 questions the judge does not depend on its seed, so the thresholds stayed at 0.05. It says nothing about the spread across questions; that is the interval's job.
+- **Cost** [M]: 8 h 39 min of machine time for the five long steps.
+  - Generation took 1.8 min per question at top 5 and 2.9 min at top 8.
+  - The judge took 9.1 min per question at top 5 and 13.8 min at top 8, under the estimate of 21.7 (18–44 and 25–61 min). [H] Ollama's prompt cache for the templates' shared prefixes (seen in the integration, 21.7) and an idle machine.
+  - No pair was lost to a generation timeout.
+- **Limits.** These numbers measure agreement with this judge, not truth.
+  - The judge is the generating model (self-evaluation), a 7B on CPU, with no human calibration.
+  - n = 18, and the holdout was already spent in 19.8: the interval speaks of these 18 questions.
+  - Recall depends on the owner's references (3–5 sentences each).
+  - Precision was computed over 5 snippets in one arm and 8 in the other.
+  - One variant was tested, and it is not adopted.
+  - `code` and `no_answer` questions are outside RAGAS (F7-P5); code mode stays experimental (19.6).
+
+**21.18 What other phases left to Phase 7** (the owner's answer, 2026-12-12)
+
+| Item | Where | Outcome |
+|---|---|---|
+| The questions that should convince the owner (`TODO(user)`; they were to seed `eval/questions.yaml`) | Section 4 | Closed: they are golden v2's questions, written by the owner (19.1), with the owner's 18 references (21.3). The owner removed `eval/questions.yaml` (`7d7dab5`) |
+| Evaluation, "Planned, Phase 7" | Section 5 | Closed: done (this section) |
+| The Spanish gap and the model decision | 14.4, 16.13 | Known limit: Phase 7 measured no other model, reranker or query translation (F7-P1 chose the `top_n` variant). Its contribution is descriptive: the baseline is lower in Spanish on all four metrics (recall 1.000 EN, 0.778 ES; n = 9 each; 21.15) |
+| Code mode correctness | Section 6, 19.6 | Known limit: code questions are outside RAGAS (F7-P5) and were not measured |
+| A small corpus | Sections 4 and 6 | Known limit: unchanged (88 files, 658 nodes), and every comparison has 18 questions |
+
+The three known limits are in section 6 and go to the Phase 8 README's limits. No phase of the plan reopens them.
+
+**21.19 Closure battery** [M], 2026-12-12, 10:40:58–11:07:55 UTC, with sleep inhibited
+
+With this turn's code and this section in place: only 21.19 was written afterwards, followed by the documentation tests again.
+
+| Check | Result |
+|---|---|
+| Content scan before versioning (the owner, Q5) | `RESULT: OK (no content found)`. Checked: 36 questions, 70 reference sentences and 155 corpus files (6 skipped: binary, links or over 1 MiB; 2,176,034 windows of 48 characters), against the three records and the report. Found: 0 matches; 0 free-text values among 975, 339 and 975 strings; 0 personal paths; 0 holdout IDs in the report |
+| Corpus | `5c288080…`, 0 changes, before and after |
+| `eval/` | 23 files, the same sha256 before and after. The 18 files present at the start of Steps 6–7 are unchanged. New in Steps 6–7: `ragas_variant_topn8_ctx3200.json` (committed), the three records and `ragas_report.md` |
+| `git diff phase-6-complete` under `src/generation/`, `src/retrieval/` | Empty (exit code only) |
+| `make check-fingerprint` | ✔ before and after; `8428bafe…` |
+| `uv lock --check` | OK, 187 packages; no dependency added in Steps 6–7 |
+| `make check` | 2,589 passed (2,487 at the end of Steps 1–5), 152 s. One warning: `ragas` imports `langchain_community`, which says it is deprecated (only a warning; no network) |
+| `make test-corpus` | 18 passed |
+| `make audit-reranker` | OK (fenced: no network, no telemetry; control: telemetry seen) |
+| `make verify-local` | OK, `blocked_attempts=0` |
+| `make test-integration` | 34 passed, 1,381 s. It includes the RAGAS integration of 21.7, run again because the harness changed in Steps 6–7 |
+| The real index, loaded read-only (11:08) | Generation `1fa485b5`, 658 nodes, `0ddc4d1a`, `is_current` True; LangChain not loaded |
+| At the end | Nothing listening on 8000, 8501 or 8765; no process of the project left; in `/tmp`, only pytest's own rotating directory (synthetic data) |
+
+**21.20 Definition of Done** (`rag_phase7.md`, with F7-P1 applied and the owner's wording)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| 1 | An evaluation set with questions and references about the indexed repository: golden v2's questions, the owner's references written blind, a synthetic example versioned | ✔ | 18 of 18 references, `d4ab34d6…`, `make ragas-check` OK (21.3); `eval/ragas_references.example.json` |
+| 2 | `ragas_eval.py` evaluates with the four metrics, through `answer_question`, with the contexts the model saw and `Answer.text` without its footer | ✔ | 21.6; the owner's runs: the four metrics, 18 of 18 valid in both arms (21.15); 21.8 and 21.13 |
+| 3 | The judge is the local LLM (Ollama on loopback), and nothing leaves the machine: no calls, no telemetry, no content in git, logs or this conversation | ✔ | The owner's seven runs under `strace`: loopback only, 0 DNS (21.14); 21.8 and 21.13; the content scan before versioning (21.19); only aggregates and dev per-ID numbers reached the agent session |
+| 4 | A report with means and per-question detail: the numeric records with provenance, and a readable report | ✔ | The three records and `eval/ragas_report.md` (`c1440caa48d2…`), byte-for-byte deterministic (tested, 21.13) |
+| 5 | The metrics evaluate a variant, and numbers say whether it improves, with statistical rigour and without voiding what was verified (F7-P1: measured, not adopted) | ✔ | The protocol was fixed and committed before measuring (21.13, 21.16); verdict `no_demonstrated_improvement`; fingerprint `8428bafe…` (21.19) |
+| 6 | **Key test** (the owner's): objective metrics of the system, and an improvement or an honest non-improvement, measured rather than judged by eye | ✔ [U] | The owner's runs and `ragas-compare` (21.14–21.16) |
+| 7 | Phase 5's verified result still holds (the fingerprint), and the network audit covers the judge, RAGAS and a hostile environment | ✔ | `make check-fingerprint` before and after (21.19); hostile environments refused or without effect (21.8, 21.13); the owner's network filter (21.14) |
+
+**21.21 Notes for Phase 8** [C]
+
+- **README figures.**
+  - Aggregates only, never per ID (the holdout never): n, valid values, NaN (none), the verdict and the protocol's sha256.
+  - Their provenance: the date, the model and judge digest `e8af2b09…`, the corpus `5c288080…`.
+  - The limits of 21.17 and the known limits of section 6.
+  - The variant is not adopted: the README describes top 5, the frozen configuration.
+- **Images.** One per dependency group (`--no-default-groups --group api|ui`). The `uv sync --frozen --no-dev` of `rag_phase8.md` would install `eval` (`ragas`, LangChain, `openai`) into them.
+- **Carried over from 20.17.**
+  - `.dockerignore` excludes `eval/`, `data/` and `.env`; the ports bind to 127.0.0.1.
+  - Inside a network: `API_ALLOW_NON_LOOPBACK=1`, `API_TRUSTED_HOSTS` and `LOCAL_ALLOWED_HOSTS=ollama`.
+  - Start with `python -m src.api` (`src.api.main:app` does not exist); `make provision-docs-ui` at build time; health checks on `/health`; `/index` unpublished.
+- **What the README describes.** The model is `qwen2.5-coder-7b-rag` (from `ollama/Modelfile`), not `rag_phase8.md`'s `qwen3-coder:30b`. Retrieval defaults to `vector`. The README and its diagram describe what the system does.
+
 ## Appendix: Evidence and reproduction
 
 | # | Command | What it proves |
@@ -3196,6 +3387,11 @@ The protocol, exactly as `PROTOCOL` in the code (a test fails if they differ); i
 | W1 | `make provision-docs-ui` (owner's OK; `PROVISION_DOCS_FLAGS=--check` verifies offline) | 20.13: the pinned Swagger UI files, verified |
 | W2 | The owner, in a separate terminal: `make api` and `make ui` under `strace -f -qq -s 0 --seccomp-bpf -e trace=network -o <dir>/<name>.strace`; the browser on 127.0.0.1:8501 and 127.0.0.1:8000/docs; `ss -Htlnp \| uv run --locked --offline python -m scripts.net_audit ss 8000 8501`; after Ctrl+C, `python -m scripts.net_audit strace <log>`; `rm -rf` the directory; `make check-fingerprint` before and after | 20.15: A7 and the key test (aggregates only) |
 | W3 | `make test-integration` (since Phase 6 also `tests/test_api_integration.py`: two real generations on a synthetic repository through `make api` and `make ui` under `strace`) | 20.6, 20.16 |
+| Q1 | `make ragas-check` (the owner's references; counts and IDs only) | 21.3, 21.5 |
+| Q2 | `make test-integration` (since Phase 7 also `tests/test_ragas_integration.py`: the four metrics with the real model on a synthetic repository, both stages under `strace`) | 21.7, 21.19 |
+| Q3 | The owner, in a separate terminal: the seven steps of 21.14 (`make ragas-generate`, `ragas-judge` for the baseline, the probe and the variant, `ragas-compare`, `ragas-report`), each under `strace -f -s 0 -e trace=network -o <dir>/<n>.strace`, then `python -m scripts.net_audit strace <log>` | 21.14–21.16 |
+| Q4 | `tests/test_ragas_rehearsal.py` (in `make check`): the owner's order through `make` on a synthetic repository with the fake Ollama | 21.13 |
+| Q5 | The owner: a one-shot stdlib script, outside both repositories, that checks the three records and the report against golden v2's questions, the references and 48-character windows of the corpus, and counts free-text values, personal paths and holdout IDs in the report; counts only | 21.19 |
 
 C3 is a stdlib-only script, not versioned in this repository, and imports no networking modules. It does not follow symlinks and handles paths as bytes. Per file it records:
 - a binary flag (NUL byte in the first KiB), lines as `count("\n") + 1`, and UTF-8 validity;

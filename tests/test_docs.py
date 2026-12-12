@@ -51,7 +51,7 @@ REQUIRED_H2 = (
     "## 18. Phase 5 — Pipeline, CLI and the key test (Steps 6\u20138)",  # \u2013: en dash
     "## 19. Phase 5 — New candidates and the code-mode amendment",
     "## 20. Phase 6 — API and UI",
-    "## 21. Phase 7 — RAGAS evaluation (Steps 1\u20135)",  # \u2013: en dash
+    "## 21. Phase 7 — RAGAS evaluation",
 )
 USER_PATH = re.compile(r"/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\", re.IGNORECASE)
 
