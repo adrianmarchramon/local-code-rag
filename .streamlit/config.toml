@@ -7,10 +7,15 @@
 #   no ~/.streamlit/credentials.toml;
 # * server.fileWatcherType = "none" and server.runOnSave = false: no file watching.
 # The theme keeps Streamlit's bundled fonts: a font or theme URL would be fetched by the browser.
+# Phase 8 (docs/decisions.md, 20.18):
+# * server.allowedHosts: the chat websocket accepts only these Host names (DNS rebinding);
+# * Streamlit's IP lookups (a UDP connect and an IP echo service, on a foreign Origin) are
+#   answered by ui/launcher.py, which `make ui` and the ui image run instead of `streamlit run`.
 
 [server]
 address = "127.0.0.1"
 port = 8501
+allowedHosts = ["127.0.0.1", "localhost"]
 headless = true
 showEmailPrompt = false
 fileWatcherType = "none"

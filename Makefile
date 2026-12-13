@@ -1,10 +1,19 @@
 # Common developer commands for local-code-rag.
 #
-# Network policy: only `install` (PyPI, first sync), `pull-models` (Ollama registry) and
-# `provision-reranker` (Hugging Face, Phase 4) may reach the network.
+# Network policy: only these targets may reach the network (to download, except where noted):
+#   install             PyPI (first sync)
+#   pull-models         the Ollama registry
+#   provision-reranker  Hugging Face (Phase 4)
+#   provision-docs-ui   cdn.jsdelivr.net (Phase 6)
+#   docker-prepare      Docker Hub, ghcr.io, PyPI and the Ollama registry (Phase 8). It downloads
+#                       only what is missing, but every build also contacts the image registries
+#                       (measured, docs/decisions.md 22.3); Ollama's route out exists only while
+#                       it pulls the models
+#   test-docker         the same as docker-prepare, plus one positive control per run (one DNS
+#                       query and one TCP connection, without data)
 # Every other target runs uv with --offline, so it can never download anything
 # behind your back; if .venv is missing or stale, it fails and tells you to run
-# `make install`.
+# `make install`. No target removes Docker volumes or images (never `down -v` or `prune`).
 
 UV     ?= uv
 UV_RUN := $(UV) run --locked --offline
@@ -18,7 +27,7 @@ export ORT_DISABLE_TELEMETRY := 1
 export RAGAS_DO_NOT_TRACK := true
 
 .DEFAULT_GOAL := help
-.PHONY: help install hooks lint format format-check typecheck test test-integration check
+.PHONY: help install hooks lint format format-check typecheck test test-integration check test-docker
 
 help: ## List available targets
 	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-18s %s\n", $$1, $$2}'
@@ -50,6 +59,13 @@ test-integration: ## Integration tests (need local Ollama and the configured mod
 	$(UV_RUN) pytest -m integration --ignore=tests/test_indexing_corpus_integration.py
 
 check: lint format-check typecheck test ## Run all quality gates
+
+# Phase 8: tests marked `docker` build and run the images in their own Compose project
+# (lcr-test) on synthetic repositories. The first run downloads the base images, the Python
+# packages and the models (see the network header and docs/decisions.md, 22); never part of
+# `make check` or `make test-integration`.
+test-docker: ## Docker tests in the lcr-test project (needs Docker; first run downloads, see README)
+	$(UV_RUN) pytest -m docker
 
 # --- Local inference (Phase 0, Step 4) ---------------------------------------------------
 .PHONY: verify-local
@@ -289,15 +305,17 @@ provision-docs-ui: ## PROVISIONING, uses the network once (cdn.jsdelivr.net): pi
 # Streamlit on 127.0.0.1:8501 with the hardened settings of .streamlit/config.toml, repeated as
 # STREAMLIT_* variables so the UI never starts without them. The UI talks to the API at API_URL
 # (default http://127.0.0.1:8000); run `make api` first. UI_FLAGS passes extra streamlit options.
+# Phase 8: started through ui/launcher.py, which answers Streamlit's IP lookups locally before
+# `streamlit run` (a foreign Origin made it ask the internet, docs/decisions.md 20.18).
 UI_ENV := STREAMLIT_SERVER_ADDRESS=127.0.0.1 STREAMLIT_SERVER_PORT=8501 \
 	STREAMLIT_SERVER_HEADLESS=true STREAMLIT_SERVER_SHOW_EMAIL_PROMPT=false \
 	STREAMLIT_SERVER_FILE_WATCHER_TYPE=none STREAMLIT_SERVER_RUN_ON_SAVE=false \
 	STREAMLIT_SERVER_ENABLE_STATIC_SERVING=false STREAMLIT_BROWSER_GATHER_USAGE_STATS=false \
 	STREAMLIT_BROWSER_SERVER_ADDRESS=127.0.0.1 STREAMLIT_CLIENT_TOOLBAR_MODE=minimal \
-	STREAMLIT_CLIENT_SHOW_ERROR_DETAILS=type
+	STREAMLIT_CLIENT_SHOW_ERROR_DETAILS=type STREAMLIT_SERVER_ALLOWED_HOSTS="127.0.0.1 localhost"
 .PHONY: ui
 ui: ## Serve the chat UI on 127.0.0.1:8501 (needs `make api`; Ctrl+C stops)
-	@$(UI_ENV) $(UV_RUN) streamlit run ui/app.py $(UI_FLAGS)
+	@$(UI_ENV) $(UV_RUN) python ui/launcher.py $(UI_FLAGS)
 
 # --- Ablation (Phase 4, Step 6) ----------------------------------------------------------------
 # Every mode on the golden v2 *dev* split through the same pipeline retrieve() runs; writes
@@ -324,3 +342,26 @@ freeze-retrieval: ## Record the frozen retrieval configuration (owner's Gate 2 O
 
 key-test: ## Key test F4-P2 on the holdout (frozen configuration only; aggregates and booleans; needs Ollama)
 	@$(UV_RUN) python -m src.evaluation.key_test $(KEY_FLAGS)
+
+# --- Docker (Phase 8) ---------------------------------------------------------------------------
+# One Compose project (compose.yaml at the root; `docker compose up` never builds or pulls).
+# docker/prepare.sh does the work: see its header and docs/decisions.md, section 22. The
+# variables below let the tests run their own project (lcr-test) without touching yours.
+COMPOSE_PROJECT ?= local-code-rag
+DOCKER_ENV_FILE ?= .env
+COMPOSE_EXTRA   ?=
+REPO            ?=
+DOCKER_SCRIPT   = COMPOSE_PROJECT="$(COMPOSE_PROJECT)" DOCKER_ENV_FILE="$(DOCKER_ENV_FILE)" \
+	COMPOSE_EXTRA="$(COMPOSE_EXTRA)" REPO="$(REPO)" MAKE="$(MAKE)" sh docker/prepare.sh
+.PHONY: docker-prepare docker-reindex docker-digests docker-down
+docker-prepare: ## PROVISIONING, uses the network (downloads only what is missing; every build contacts the image registries): build, models, index REPO=/path
+	@$(DOCKER_SCRIPT) prepare
+
+docker-reindex: ## Re-index the configured repository (stops and restarts the API; no network)
+	@$(DOCKER_SCRIPT) reindex
+
+docker-digests: ## Compare the container's model digests with the evaluated ones (a warning)
+	@$(DOCKER_SCRIPT) digests
+
+docker-down: ## Stop and remove the containers; the models and index volumes are kept
+	docker compose -p $(COMPOSE_PROJECT) --env-file $(DOCKER_ENV_FILE) -f compose.yaml $(COMPOSE_EXTRA) down

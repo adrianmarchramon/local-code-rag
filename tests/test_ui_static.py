@@ -5,6 +5,8 @@
   response's text, and every ``st.markdown`` call says ``unsafe_allow_html=False`` explicitly.
 * The settings ``make ui`` runs with (``.streamlit/config.toml`` and its ``STREAMLIT_*``
   variables) are the hardened ones, read back through Streamlit's own configuration.
+* Phase 8: ``make ui`` starts ``ui/launcher.py``, never ``streamlit run`` directly, and the
+  websocket only accepts the loopback ``Host`` names (``server.allowedHosts``).
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -30,6 +33,7 @@ HARDENED = {
     "browser.serverAddress": "127.0.0.1",
     "client.toolbarMode": "minimal",
     "client.showErrorDetails": "type",
+    "server.allowedHosts": ["127.0.0.1", "localhost"],  # Phase 8: DNS rebinding
 }
 
 
@@ -46,7 +50,7 @@ def _dotted(node: ast.AST) -> str:
 
 
 def test_there_is_ui_code_to_check() -> None:
-    assert {p.name for p in UI} == {"api_client.py", "app.py", "chat_render.py"}
+    assert {p.name for p in UI} == {"api_client.py", "app.py", "chat_render.py", "launcher.py"}
 
 
 @pytest.mark.parametrize("path", UI, ids=lambda p: p.name)
@@ -90,10 +94,16 @@ def test_ui_never_reads_a_response_text(path: Path) -> None:
             )
 
 
+def _makefile() -> str:
+    return (ROOT / "Makefile").read_text(encoding="utf-8")
+
+
 def _make_ui_env() -> dict[str, str]:
-    text = (ROOT / "Makefile").read_text(encoding="utf-8")
-    block = text.split("UI_ENV := ", 1)[1].split("\n.PHONY", 1)[0].replace("\\\n", " ")
-    return dict(pair.split("=", 1) for pair in re.findall(r"STREAMLIT_\w+=\S+", block))
+    """``UI_ENV`` as the shell sees it (a quoted value may hold spaces)."""
+    block = _makefile().split("UI_ENV := ", 1)[1].split("\n.PHONY", 1)[0].replace("\\\n", " ")
+    words = shlex.split(block)
+    assert all(w.startswith("STREAMLIT_") and "=" in w for w in words), words
+    return dict(word.split("=", 1) for word in words)
 
 
 def _effective(
@@ -120,11 +130,14 @@ def _effective(
     assert shown.exit_code == 0
     found: dict[str, object] = {}
     section = ""
-    for line in shown.output.splitlines():
+    lines = iter(shown.output.splitlines())
+    for line in lines:
         if re.fullmatch(r"\[[\w.]+\]", line.strip()):
             section = line.strip()[1:-1]
         elif re.match(r"^\w+ = ", line):  # a set option is printed uncommented
             key, _, value = line.partition(" = ")
+            while value.strip().startswith("[") and not value.strip().endswith("]"):
+                value += next(lines)  # a list is printed one item per line
             found[f"{section}.{key}"] = tomllib.loads(f"v = {value}")["v"]
     return {key: found.get(key) for key in HARDENED}
 
@@ -155,3 +168,9 @@ def test_without_either_streamlit_is_not_hardened(
     found = _effective(monkeypatch, tmp_path, {}, cwd=elsewhere)
     assert found["server.address"] is None
     assert found["browser.gatherUsageStats"] is None  # default (true), printed commented
+
+
+def test_make_ui_runs_the_launcher_not_streamlit_directly() -> None:
+    recipe = _makefile().split("\nui: ", 1)[1].split("\n\n", 1)[0]
+    assert "python ui/launcher.py $(UI_FLAGS)" in recipe
+    assert "streamlit run" not in recipe

@@ -10,6 +10,11 @@ Evidence independent of the in-process guard: ``make api`` and ``make ui`` run u
 ``strace -f -e trace=network``; every destination they connect or send to must be loopback, no
 DNS query may be made, both listen on 127.0.0.1 only (``ss``), and the UI writes nothing to its
 temporary ``HOME``. A summary (aggregates only) is written to ``API_INTEGRATION_REPORT`` if set.
+
+Phase 8: ``make ui`` runs ``ui/launcher.py``, and while it is traced the UI gets three websocket
+handshakes (``ws_probe``): its own origin (accepted), a foreign ``Origin`` and a DNS-rebinding
+pair (foreign ``Origin`` equal to a foreign ``Host``), both refused. Before the launcher, the
+foreign ``Origin`` made Streamlit look up its IP on the internet (docs/decisions.md, 20.18).
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from typing import Any
 
 import httpx
 import pytest
+import ws_probe
 from synthetic_generation_repo import FILES
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -210,6 +216,7 @@ def test_api_and_ui_serve_a_synthetic_repository_with_the_real_model_on_loopback
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
         )  # fmt: skip
         assert _wait_http(f"http://127.0.0.1:{UI_PORT}/_stcore/health", 120) == 200
+        report["ui_ws"] = ws_probe.probes(UI_PORT)  # traced: no lookup may follow
         time.sleep(30)  # idle, as the owner's A7 will leave it
         with httpx.Client(trust_env=False, timeout=10) as browserless:
             report["ui_http"] = [
@@ -239,6 +246,7 @@ def test_api_and_ui_serve_a_synthetic_repository_with_the_real_model_on_loopback
     assert report["left_listening"] == []  # both stopped on Ctrl+C
     assert report["listening"] == [f"127.0.0.1:{UI_PORT}", f"127.0.0.1:{API_PORT}"]
     assert report["ui_http"] == [200, 200]
+    assert report["ui_ws"] == {"own_origin": 101, "foreign_origin": 403, "rebinding": 403}
     assert report["api_trace"]["non_loopback"] == []
     assert report["ui_trace"]["non_loopback"] == []
     assert report["api_trace"]["dns"] == []
