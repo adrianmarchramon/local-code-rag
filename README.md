@@ -102,14 +102,21 @@ docker compose up
 
 Then open <http://127.0.0.1:8501>.
 
-`make docker-prepare` announces each download before it starts, then:
+`REPO` is the repository to index, and it must be another one: the script refuses this project's
+own directory, a directory inside it or one containing it, because their git-ignored files would
+be mounted too. To try it on this project, clone it a second time elsewhere. Quote a path with
+spaces: `REPO="/path/with spaces/repo"`.
+
+`make docker-prepare` prints nine numbered steps. It announces each download before it starts,
+then:
 
 1. builds the two images;
 2. downloads the models, through a network that only exists for that step;
 3. removes that network;
 4. mounts your repository read-only and indexes it.
 
-It writes one line to `.env`: the path of your repository. It never removes volumes or images.
+It writes two lines to `.env`: a comment and the path of your repository. It never removes
+volumes or images.
 
 | Download (first preparation only) | Size |
 |---|---|
@@ -122,7 +129,8 @@ Times measured on an i7-1355U laptop, CPU only:
 | Step | Time |
 |---|---|
 | First preparation (downloads included) | about 14 minutes |
-| Later preparations, `docker compose up` | seconds |
+| A later preparation | seconds if nothing changed; otherwise every new or changed chunk is embedded on the CPU (417 chunks: 4 min 36 s) |
+| `docker compose up` | seconds |
 | One answer | 1 to 3 minutes |
 
 ### Day to day
@@ -134,6 +142,10 @@ Times measured on an i7-1355U laptop, CPU only:
 | Index another repository | `make docker-prepare REPO=/absolute/path` |
 | Check the models' digests | `make docker-digests` |
 
+In the UI's sidebar, **Code language** limits the search to snippets with one language label, in
+both modes; `(any)`, the default, searches them all. It does not choose the language of the
+answer.
+
 ### When something fails
 
 | Symptom | Cause and fix |
@@ -142,6 +154,9 @@ Times measured on an i7-1355U laptop, CPU only:
 | The API stops with `RESULT: FAIL (exit 35 INDEX_STALE)` in `docker compose logs api` | The repository changed since it was indexed: `make docker-reindex` |
 | The preparation stops with exit 22 | Some files cannot be read by the containers' user (UID 10001): make them readable (`chmod a+rX`) and run it again |
 | Port 8501 is already in use | Stop what uses it (for example a `make ui` outside Docker) |
+
+At start-up the API logs one warning, `api.docs_unavailable`: the images carry no Swagger UI
+files, so `/docs` answers 404 by design. Nothing is missing.
 
 To change which files are indexed, edit `config/ingest.ignore` and run `make docker-prepare`
 again: the rules are part of the image.
@@ -211,6 +226,7 @@ still experimental. Details and provenance: `eval/ragas_report.md` and
 - Answers take minutes on a CPU.
 - One repository at a time.
 - Code mode (generating code) is experimental.
+- Each question is answered on its own: the chat does not remember earlier messages.
 
 ## What I learned
 

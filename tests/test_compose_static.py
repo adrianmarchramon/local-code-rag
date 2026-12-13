@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import re
 import shlex
+import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 from compose_support import (
@@ -279,3 +282,82 @@ def test_the_env_file_is_ignored_by_git_and_by_docker() -> None:
     dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
     assert "**/.env*" in dockerignore
     assert not [line for line in dockerignore if line.startswith("!") and ".env" in line]
+
+
+# --- H28: this project's own directory is never mounted as the repository --------------------
+REFUSED = "git-ignored data would be mounted into the containers"
+
+
+def _reindex_in_a_copy(tmp_path: Path, repo: Path) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """Run a copy of the script, in a fake project under tmp_path, with a fake ``docker``."""
+    project = tmp_path / "proj"
+    (project / "docker").mkdir(parents=True, exist_ok=True)
+    shutil.copy2(PREPARE_SCRIPT, project / "docker" / "prepare.sh")
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir(exist_ok=True)
+    called = tmp_path / "docker-called"
+    called.unlink(missing_ok=True)
+    fake = fake_bin / "docker"
+    fake.write_text(f"#!/bin/sh\necho called >> '{called}'\nexit 97\n", encoding="utf-8")
+    fake.chmod(0o755)
+    env_file = tmp_path / "test.env"
+    env_file.unlink(missing_ok=True)
+    env = {
+        "PATH": f"{fake_bin}:/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "REPO": str(repo),
+        "DOCKER_ENV_FILE": str(env_file),
+        "COMPOSE_PROJECT": "lcr-static",
+        "MAKE": "false",
+    }
+    script = project / "docker" / "prepare.sh"
+    done = subprocess.run(  # noqa: S603  # a copy of the project's own script, fixed arguments
+        ["/bin/sh", str(script), "reindex"],
+        cwd=project,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    return done, called
+
+
+@pytest.mark.parametrize("where", ["the project", "inside it", "its parent", "the root"])
+def test_the_preparation_refuses_this_projects_own_directory(tmp_path: Path, where: str) -> None:
+    project = tmp_path / "proj"
+    (project / "src").mkdir(parents=True)
+    repo = {
+        "the project": project,
+        "inside it": project / "src",
+        "its parent": tmp_path,
+        "the root": Path("/"),
+    }[where]
+    done, called = _reindex_in_a_copy(tmp_path, repo)
+    assert done.returncode == 1, done.stderr
+    assert REFUSED in done.stderr
+    assert not (tmp_path / "test.env").exists()  # refused before .env is written
+    assert not called.exists()  # and before any Docker call
+
+
+@pytest.mark.parametrize("name", ["proj-other", "with space"])
+def test_any_other_directory_is_accepted_and_written_to_env(tmp_path: Path, name: str) -> None:
+    repo = tmp_path / name  # "proj-other" shares the project's name as a prefix
+    repo.mkdir()
+    done, called = _reindex_in_a_copy(tmp_path, repo)
+    assert REFUSED not in done.stderr
+    assert (tmp_path / "test.env").read_text(encoding="utf-8") == (
+        "# Written by make docker-prepare: the repository docker compose mounts, read-only.\n"
+        f"LCR_REPO_PATH='{repo.resolve()}'\n"
+    )
+    assert called.exists()  # it went on to Docker (the fake one, which fails)
+
+
+def test_step_5_says_restarting_only_after_a_route_out_was_opened() -> None:
+    lines = [line.strip() for line in PREPARE_SCRIPT.read_text(encoding="utf-8").splitlines()]
+    restarting = lines.index('say "step 5: restarting Ollama without a route out"')
+    assert lines[restarting - 1] == 'if [ -n "$missing" ]; then'
+    assert lines[restarting + 1 : restarting + 3] == [
+        "else",
+        'say "step 5: Ollama keeps running without a route out"',
+    ]

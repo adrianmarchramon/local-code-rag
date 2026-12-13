@@ -108,6 +108,16 @@ configure_repo() {
 '*) fail "the repository path may not contain a quote or a newline: $repo" ;;
     esac
     [ -r "$repo" ] && [ -x "$repo" ] || fail "cannot read $repo"
+    # This project's own directory holds git-ignored data (its verified index, its evaluation
+    # files). Mounting it, a directory inside it or one containing it would put that data in the
+    # containers, even though indexing skips it. Phase 8, the key-test run (docs/decisions.md 22.2).
+    project_dir=$(cd "$(dirname "$0")/.." && pwd -P)
+    case "$repo/" in
+        "$project_dir"/*) fail "REPO=$repo is this project's own directory or inside it; its git-ignored data would be mounted into the containers. Index another repository (to try this one, clone it elsewhere)" ;;
+    esac
+    case "$project_dir/" in
+        "${repo%/}"/*) fail "REPO=$repo contains this project's directory; its git-ignored data would be mounted into the containers. Index another repository" ;;
+    esac
     if [ -f "$ENV_FILE" ] && grep -qv -e '^#' -e '^LCR_REPO_PATH=' "$ENV_FILE"; then
         say "warning: $ENV_FILE had other settings; it is rewritten with the repository path only."
     fi
@@ -188,7 +198,11 @@ provision_models() {
     else
         say "step 4: all three models are present; no route out is opened"
     fi
-    say "step 5: restarting Ollama without a route out"
+    if [ -n "$missing" ]; then
+        say "step 5: restarting Ollama without a route out"
+    else
+        say "step 5: Ollama keeps running without a route out"
+    fi
     c_run up -d --wait --no-deps ollama
     egress=$(egress_network)
     if docker network inspect "$egress" >/dev/null 2>&1; then

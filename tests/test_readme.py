@@ -165,7 +165,15 @@ def test_the_docker_requirements_match_the_preparation_and_compose() -> None:
 def test_measured_figures_are_in_section_22() -> None:
     text = _readme()
     section = _decisions_22()
-    for figure in ("3.7 GB", "4.96 GB", "about 325 MB", "about 14 minutes", "1 to 3 minutes"):
+    figures = (
+        "3.7 GB",
+        "4.96 GB",
+        "about 325 MB",
+        "about 14 minutes",
+        "1 to 3 minutes",
+        "4 min 36 s",
+    )
+    for figure in figures:
         assert figure in text, figure
         assert figure in section, figure
 
@@ -240,6 +248,44 @@ def test_the_capture_expects_the_hosts_multicast_and_nothing_else() -> None:
         assert allowed in expected, allowed
     assert "not from a container" in expected
     assert "Any other destination is a finding: stop" in expected
+
+
+def test_the_quick_start_says_what_the_script_does() -> None:
+    """The key-test run's findings (22.2): steps, .env, the refused directory, later runs."""
+    text = " ".join(_readme().split())
+    script = (ROOT / "docker" / "prepare.sh").read_text(encoding="utf-8")
+    numbers: set[int] = set()
+    for first, last in re.findall(r'say "step (\d+)(?:-(\d+))?:', script):
+        numbers.update(range(int(first), int(last or first) + 1))
+    assert numbers == set(range(1, 10))
+    assert "prints nine numbered steps" in text
+    block = script.split('tmp="$ENV_FILE.tmp.$$"', 1)[1].split('} >"$tmp"', 1)[0]
+    assert block.count("say ") == 2
+    assert "two lines to `.env`: a comment and the path of your repository" in text
+    assert "one line to `.env`" not in text
+    assert "is this project's own directory" in script
+    assert "the script refuses this project's own directory" in text
+    assert "| Later preparations, `docker compose up` | seconds |" not in text
+    assert "seconds if nothing changed" in text
+
+
+def test_the_start_up_warning_the_sidebar_and_the_chat_are_explained() -> None:
+    text = " ".join(_readme().split())
+    docs_ui = (ROOT / "src" / "api" / "docs_ui.py").read_text(encoding="utf-8")
+    dockerfile = (ROOT / "docker" / "Dockerfile").read_text(encoding="utf-8")
+    assert "`api.docs_unavailable`" in text
+    assert '"api.docs_unavailable"' in docs_ui
+    assert "/docs answers 404" in dockerfile
+    schemas = (ROOT / "src" / "api" / "schemas.py").read_text(encoding="utf-8")
+    app = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
+    assert "**Code language**" in text
+    assert '"Code language"' in app
+    assert "Only snippets of this code language label (not the answer's language)" in schemas
+    assert "It does not choose the language of the answer" in text
+    limits = " ".join(_section(_readme(), "## Limits").split())
+    render = (ROOT / "ui" / "chat_render.py").read_text(encoding="utf-8")
+    assert "Each question is answered on its own" in limits
+    assert "Each question is answered on its own" in render
 
 
 def test_the_licence_is_mit_and_no_absolute_path_is_named() -> None:
