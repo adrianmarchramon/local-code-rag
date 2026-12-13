@@ -110,7 +110,7 @@ configure_repo() {
     [ -r "$repo" ] && [ -x "$repo" ] || fail "cannot read $repo"
     # This project's own directory holds git-ignored data (its verified index, its evaluation
     # files). Mounting it, a directory inside it or one containing it would put that data in the
-    # containers, even though indexing skips it. Phase 8, the key-test run (docs/decisions.md 22.2).
+    # containers, even though indexing skips it. Phase 8, H28 (docs/decisions.md 22.2).
     project_dir=$(cd "$(dirname "$0")/.." && pwd -P)
     case "$repo/" in
         "$project_dir"/*) fail "REPO=$repo is this project's own directory or inside it; its git-ignored data would be mounted into the containers. Index another repository (to try this one, clone it elsewhere)" ;;

@@ -251,7 +251,7 @@ def test_the_capture_expects_the_hosts_multicast_and_nothing_else() -> None:
 
 
 def test_the_quick_start_says_what_the_script_does() -> None:
-    """The key-test run's findings (22.2): steps, .env, the refused directory, later runs."""
+    """The findings of H28 (22.2): steps, .env, the refused directory, later runs."""
     text = " ".join(_readme().split())
     script = (ROOT / "docker" / "prepare.sh").read_text(encoding="utf-8")
     numbers: set[int] = set()
@@ -318,4 +318,10 @@ def test_the_post_draft_and_the_video_script_claim_no_more_than_the_readme() -> 
     assert "Downloads happen once" not in post
     guide = (ROOT / "docs" / "phase8_owner_guide.md").read_text(encoding="utf-8")
     assert "F8-T3" in guide
+    key_test = " ".join(
+        guide.split("## 5. The key test (DoD 7)", 1)[1].split("## 6.", 1)[0].split()
+    )
+    assert "A person who has not seen the project" in key_test  # the owner, 2026-12-13
+    assert "Not an AI agent" in key_test
+    assert "never this project's directory" in key_test  # H28
     assert "down -v" not in guide.replace("(`docker compose down`, no `-v`)", "")

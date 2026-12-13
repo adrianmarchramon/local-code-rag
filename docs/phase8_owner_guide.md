@@ -112,9 +112,12 @@ most 5 MB. Replace the README's `TODO(user)` comment with `![Demo](docs/demo.gif
 
 <!-- TODO(user): who does the two-minute check (F8-T3). -->
 
-Someone who has not seen the project reads the README for two minutes and then brings the stack
-up following it. Note: did they understand what it does and why it is private (yes/no), the
-time to a first answer, and every step where they hesitated.
+A person who has not seen the project reads the README for two minutes and then brings the stack
+up following it. Not an AI agent (the owner's decision, 2026-12-13): an agent's model may run in
+the cloud, and it would see the answers and their citations. They index a repository they may
+see, never this project's directory (the preparation refuses it, H28). Note: did they understand
+what it does and why it is private (yes/no), the time to a first answer, and every step where
+they hesitated.
 
 ## 6. Back to the assistant
 
