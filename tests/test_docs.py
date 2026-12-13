@@ -52,6 +52,7 @@ REQUIRED_H2 = (
     "## 19. Phase 5 — New candidates and the code-mode amendment",
     "## 20. Phase 6 — API and UI",
     "## 21. Phase 7 — RAGAS evaluation",
+    "## 22. Phase 8 — Packaging and presentation",
 )
 USER_PATH = re.compile(r"/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\", re.IGNORECASE)
 

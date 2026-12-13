@@ -1,0 +1,51 @@
+# Post draft
+
+A draft for the owner to rewrite and publish on their own accounts. Every figure comes from the
+README or `docs/decisions.md`; check them again against those before publishing
+(`docs/publication_checklist.md`). `TODO(user)` marks what only the owner can write.
+
+---
+
+## A code assistant that never sends your code anywhere
+
+<!-- TODO(user): the opening, in your words: why you built it (F8-T1). -->
+
+**The problem.** Code assistants are useful, and most of them send your code to someone else's
+servers. For a private repository, a client's code or anything under an NDA, that is often not
+an option.
+
+**What I built.** `local-code-rag` answers questions about one repository, with citations to the
+file, the function and the lines. Everything runs on a laptop: a 7B code model
+(`qwen2.5-coder`) through Ollama, a ChromaDB index, a FastAPI service and a Streamlit chat, in
+Docker Compose.
+
+**"Local" has to be proven, not promised.** The model and the API live on a Docker network with
+no route out; the repository is mounted read-only; only the chat is published, on
+`127.0.0.1`. The chat's container does have a route out (Docker needs it to publish a port), so
+that one is held by configuration, and the tests capture its traffic during a question: zero
+external packets. Downloads happen in a preparation step that announces each one, the large
+ones only once, and then removes the network it used; every build also checks in with the
+image registries.
+
+**Small model, honest answers.** A 7B model on a CPU takes 1 to 3 minutes per answer. What it
+gains in exchange is that it runs where the code is. To keep it honest, the prompt only allows
+statements the retrieved snippets support, every claim carries its citation, and when the
+snippets do not hold the answer, it says so.
+
+**Measured, not assumed.** Retrieval, generation and RAGAS were each evaluated on questions and
+references written by hand, with the decision rule fixed before looking at the numbers. That
+rule turned down things that sounded better: hybrid search and a reranker each did worse than
+plain vector search on some development question, so they stayed off. In the last phase, a
+variant with more context did not show an improvement (the verdict:
+`no_demonstrated_improvement`), so it was not adopted. The README says
+what the RAGAS numbers mean and what they don't: the judge is the same 7B model, there are 18
+questions, and nobody calibrated it against a human.
+
+**What I learned.**
+
+<!-- TODO(user): your learnings (F8-T2). -->
+
+**Try it.** Two commands on your own repository: `make docker-prepare REPO=/path/to/repo`, then
+`docker compose up`.
+
+<!-- TODO(user): the link to the repository, once it is public. -->

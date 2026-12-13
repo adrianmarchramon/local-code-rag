@@ -2775,6 +2775,16 @@ It never prints a buffer, a line or a socket path. Anything else counts as a fin
   - health checks on `/health`;
   - `/index` stays unpublished.
 
+**20.18 Phase 6 defects found and fixed in Phase 8** [M] (added on 2026-12-13; 20.1–20.17 are unchanged)
+
+None of them changes what was evaluated: `src/generation/`, `src/retrieval/` and the fingerprint `8428bafe…` are untouched. Each was fixed with the owner's OK and has a test that fails without the fix.
+
+| # | Found | Defect | Fix and evidence |
+|---|---|---|---|
+| A3.2, H3 | Phase 8 preparation, Streamlit 1.67's source and a run inside `bwrap --unshare-net` (nothing could leave) | The UI looks up its own internal IP (a UDP `connect` to a public resolver address) and its external IP (HTTP, then HTTPS, to an IP echo service) when a websocket's `Origin` is not recognised, and at start-up when `server.address` is a wildcard. A failed lookup is not cached (`net_util`), so every foreign-`Origin` websocket tried again. `make ui`'s `server.address = "127.0.0.1"` covered only the start-up | B2: `ui/launcher.py` pre-sets both caches to `127.0.0.1` and then runs Streamlit's CLI; it exits 10 if a Streamlit upgrade removes either cache. `make ui` and the UI image use it. Traced with `strace`: the plain recipe made a UDP `connect` to `8.8.8.8` and 8 DNS queries; the launcher, none. `tests/test_ui_launcher.py` (7 tests, with a positive control under a nested network guard), 7 mutations caught |
+| H4 | The same reading | `server.allowedHosts` empty admits any `Host`, and the websocket accepts an `Origin` equal to its `Host`, so a page on another name that resolves to 127.0.0.1 (DNS rebinding) could open the chat | B2 (the owner's G4): `allowedHosts = ["127.0.0.1", "localhost"]` in `.streamlit/config.toml` and in `make ui`'s environment. The integration probe `ws_probe` gets 101 for the UI's own origin and 403 for a foreign `Origin` and for the rebinding pair; the same three against the UI container (`tests/test_docker_compose.py`) |
+| H26 | Phase 8 B4, a repository changed without re-indexing | `python -m src.api` exited 3 (Uvicorn's own code) without `[FAIL]` and `RESULT` lines, instead of the recorded 35, 12 or 11 | `src/api/__main__.py` reports the recorded code; details in 22.2 |
+
 ## 21. Phase 7 — RAGAS evaluation
 
 Phase 7 builds a local, reproducible evaluation of the assistant with the four RAGAS metrics and the frozen model as the judge, on the path the API serves (`answer_question`), without changing what is evaluated, and uses it once, with a protocol fixed before measuring, to test one declared change [D: rag_phase7.md Steps 1–7]. Code of Steps 1–5:
@@ -3333,6 +3343,55 @@ With this turn's code and this section in place: only 21.19 was written afterwar
   - Inside a network: `API_ALLOW_NON_LOOPBACK=1`, `API_TRUSTED_HOSTS` and `LOCAL_ALLOWED_HOSTS=ollama`.
   - Start with `python -m src.api` (`src.api.main:app` does not exist); `make provision-docs-ui` at build time; health checks on `/health`; `/index` unpublished.
 - **What the README describes.** The model is `qwen2.5-coder-7b-rag` (from `ollama/Modelfile`), not `rag_phase8.md`'s `qwen3-coder:30b`. Retrieval defaults to `vector`. The README and its diagram describe what the system does.
+
+## 22. Phase 8 — Packaging and presentation
+
+Phase 8 packages the assistant with Docker Compose (Ollama, the API and the UI, prepared by one explicit `make` target), and presents it: README, diagram, demo, script and post. Nothing verified changes: the fingerprint stays `8428bafe…`, and the verified index is never rebuilt or mounted. The approved plan is `docs/phase8_plan.md`.
+
+**Status: Phase 8 in progress** (2026-12-12). This section is completed at the closure (B8).
+
+**22.1 Measurements** [M], 2026-12-12, i7-1355U, CPU only, Docker 29.1.3, Compose 2.40.3, in the test project `lcr-test` on a synthetic five-file repository
+
+| What | Result |
+|---|---|
+| Downloads of a first preparation | `ollama/ollama:0.34.0`: 3.7 GB (9.18 GB on disk); `qwen2.5-coder:7b` + `nomic-embed-text`: 4.96 GB (the models volume: 4.957 GB); Python packages, `python:3.11-slim` and uv: about 325 MB (about 258 MB, 45.6 MB and 19.6 MB) |
+| First preparation, downloads included | 823 s, about 14 minutes, on this connection |
+| A later preparation (nothing missing) | 9 s; no route out opened |
+| `docker compose up` until all three are healthy | 17 s; nothing pulled or built |
+| Images on disk | api 1.04 GB, ui 828 MB |
+| One answer through the UI container's client | 76 s, 1 citation, synthetic repository; Ollama's peak memory 5.9 GiB |
+| One answer on the real repository | 1 to 3 minutes (first words after 62–117 s, 20.15) |
+| Re-indexing after a one-function change | 6 s (5 reused, 1 embedded) |
+| A fully cached build (20 steps cached) | 1 s, but not offline. In B5, a 75 s window around one such build showed one root-owned TCP socket to a public address, `91.189.91.97:80` ([H] Ubuntu's connectivity check). In the B8 battery (2026-12-13), sampled every 0.5 s, the builds opened three connections within 5 s, to addresses of GitHub, AWS and Cloudflare: [H] BuildKit checking the base images pinned by digest at ghcr.io and Docker Hub (22.3). [H] The B5 sampling missed them, or a cache warmed by the previous build answered. So every `make docker-prepare` and `make test-docker` contacts the registries, even with everything cached; `docker compose up` builds and pulls nothing |
+
+**22.2 Defects found while building and testing the stack** [M], each with a minimal case, fixed unless stated
+
+| # | Found by | Defect | Fix |
+|---|---|---|---|
+| H26 | Docker, a repository changed without re-indexing | Uvicorn 0.54 ends a failed lifespan with `sys.exit(3)` inside `Server.startup`, so `python -m src.api` never reported the recorded code (35, 12, 11…) nor printed `[FAIL]` and `RESULT`. Phase 6's test replaced `Server.run`, so it could not see it | With the owner's OK: `src/api/__main__.py` catches that exit only when `app.state.startup_failure` is set; two tests with the real `Server.run`, two mutations caught |
+| H27 | `tests/test_docker_compose.py`, hostile environment (first noted in section 21 as a finding) | Importing the `ollama` package builds a default client that reads the environment (`ollama/__init__.py`, `_client = Client()`). Six minimal cases, each `import src.ollama_client` exiting 1: a SOCKS `ALL_PROXY`, `all_proxy` or `HTTPS_PROXY` (`ImportError`, no `socksio`), a proxy with an unknown scheme (`ValueError`), a missing `SSL_CERT_FILE` (`FileNotFoundError`) and a malformed `OLLAMA_HOST` (`ValueError`). So the API and every CLI died before reading their settings. Nothing leaks: the project's clients use `trust_env=False` and an explicit host, and the default client is never used | In Docker (B5): `compose.yaml` gives the API and the UI explicit empty proxy variables, which Docker's client does not override; kept as a second layer. On the host, with the owner's OK (B8): `src/ollama_client.py` imports `ollama` with the variables that client reads hidden (any `*_proxy` by urllib's rule, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `OLLAMA_HOST`) and puts them back, unchanged, as soon as the import returns. Outside `src/generation/` and `src/retrieval/`, so the fingerprint is unchanged. 8 tests (fresh interpreters under the network guard, the six cases and every entry point at once); 7 mutations caught. The UI modules never import `ollama` and import cleanly in the same environment |
+| — | The same test | Ollama's image sets `OLLAMA_HOST=0.0.0.0:11434`; Go does not treat 0.0.0.0 as loopback, so with injected proxies the CLI asked the proxy for its own server, and the health check failed | The CLI is pinned to `127.0.0.1:11434`, in the health check and in every `docker/prepare.sh` call |
+| — | Review of the script | Compose prefers a shell variable to `.env`: with `LCR_REPO_PATH` exported, `make docker-prepare REPO=/a` would have indexed another path | The script exports the configured path for its own calls and warns |
+| — | The first re-index with the UI running | The egress check refused any container of the project on a network with a route out, the UI included (on `front` by F8-P2) | It now checks what the plan said: the provisioning network is gone, and `ollama` and `api` are only on internal networks |
+
+**22.3 Network log** [M], UTC. Every contact outside the machine that the assistant caused or saw during the implementation. The downloads stayed within the list approved at Gate 1 (about 9.0 GB); the registry contacts of cached builds were only found in B8. Nothing was published
+
+| When | Host | What | Size |
+|---|---|---|---|
+| 2026-12-12, about 11:45 | Public Docker Hub and Ollama library pages (the assistant's web fetch, preparation turn) | Image sizes and digests, model layer digests; no file downloaded | — |
+| 2026-12-12 12:48:47–12:49:18 | `registry-1.docker.io`, `ghcr.io` | Image manifests only (`docker buildx imagetools inspect`) | metadata |
+| 12:49:42–12:49:50 | Docker Hub | `python:3.11-slim@sha256:70328419…` | 45.6 MB (189 MB on disk) |
+| 12:50:08–12:50:53 | `example.com` (DNS), `1.1.1.1:443` (TCP SYN, no payload) | B1 positive controls for the network design | 3 DNS queries, 3 TCP connections |
+| 13:06:20–13:07:34 | `ghcr.io`; `pypi.org`, `files.pythonhosted.org` | `uv` 0.13.9; the locked wheels of the `api` (124) and `ui` (36) groups | 19.6 MB; about 258 MB |
+| 13:20:49–13:34:32 | Docker Hub; `registry.ollama.ai` | `ollama/ollama:0.34.0@sha256:684d8674…`; `qwen2.5-coder:7b` and `nomic-embed-text`, through the provisioning network only, which was removed afterwards | 3.7 GB (9.18 GB on disk); 4.957 GB |
+| 15:21 | `example.com`, `1.1.1.1:443` | B4 positive control next to the egress probes (5b) | 1 DNS query, 1 TCP connection |
+| 20:41–20:46, 20:48–20:52, 20:53:52–20:57:32 | `example.com`, `1.1.1.1:443` | Three runs of `make test-docker` (B5), one positive control each | 3 DNS queries, 3 TCP connections |
+| B5, a fully cached build | `91.189.91.97:80` | The only root-owned TCP socket to a public address seen in a 75 s window; [H] Ubuntu's connectivity check. B8 did see registry contacts on cached builds (next row) | — |
+| 2026-12-13 02:40:18–02:44:01 | `example.com`, `1.1.1.1:443`; `140.82.121.34:443`, `35.174.58.52:443`, `104.18.43.178:443` (02:40:21–23); `99.84.152.60:443` (02:42:40) | The B8 battery, one `make test-docker` with the owner's OK and its positive control. The host's root-owned TCP sockets were sampled every 0.5 s, public peers only. Three connections as the images were built, to addresses that by their ranges belong to GitHub, AWS and Cloudflare: [H] BuildKit checking the pinned base images at ghcr.io and Docker Hub. One to CloudFront 40 s after Ubuntu's `motd-news` timer fired as root: [H] not the project. No lookup was made to confirm who owns them; a connection shorter than 0.5 s could be missed | 1 DNS query, 1 TCP connection; the registry traffic was not measured |
+
+The plan approved two positive-control packets; there were eight DNS queries and eight TCP connections, none carrying data. `make test-docker` makes one of each per run, as the README says. Disclosed to the owner at Gate 2; the B8 run had the owner's OK.
+
+**22.4 Disclosure** [M]. While looking for the verdict line of `eval/ragas_report.md`, a search also displayed part of its line 79, in the Limits section: a general limit of the self-evaluation, with no question, answer or per-question figure. Only the verdict line and "The four metrics" may be read. Disclosed to the owner at Gate 2. Nothing else in `eval/` was opened, and its 23 files keep the names and sha256 they had when Phase 8 started.
 
 ## Appendix: Evidence and reproduction
 
