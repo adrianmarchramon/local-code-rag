@@ -15,6 +15,9 @@ Uvicorn runs with the settings of the owner's policies 4-5 and F6-G1:
 
 A failed start-up prints ``RESULT: FAIL (exit N NAME)`` and exits with that ``ExitCode``
 (35 stale index, 12 missing model, 11 Ollama unreachable, 10 configuration...), no traceback.
+Uvicorn itself ends a failed lifespan start-up with ``sys.exit(3)`` (``Server.startup``); when
+the lifespan recorded why (``app.state.startup_failure``), that exit is caught and the recorded
+code is reported instead (Phase 8 finding H26, docs/decisions.md 20.18).
 """
 
 from __future__ import annotations
@@ -95,7 +98,12 @@ def main(argv: Sequence[str] | None = None, *, stdout: TextIO | None = None) -> 
 
     app = create_app(settings)
     server = uvicorn.Server(server_config(app, settings))
-    server.run()
+    try:
+        server.run()
+    except SystemExit:
+        # Uvicorn's own exit on a failed start-up; report the code the lifespan recorded.
+        if not isinstance(getattr(app.state, "startup_failure", None), ExitCode):
+            raise
     failure = getattr(app.state, "startup_failure", None)
     if isinstance(failure, ExitCode):
         return _fail(out, int(failure), failure.name)

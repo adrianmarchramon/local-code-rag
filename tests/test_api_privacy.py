@@ -251,6 +251,58 @@ def test_the_launcher_reports_a_failed_start_up_with_its_exit_code(
     configure_logging()
 
 
+def _failing_app(record: ExitCode | None) -> Any:
+    """An app whose lifespan fails as ``create_app``'s does: it records the code, then raises."""
+    from contextlib import asynccontextmanager
+
+    from starlette.applications import Starlette
+
+    @asynccontextmanager
+    async def lifespan(app: Starlette) -> Any:
+        app.state.startup_failure = record
+        if app.state.startup_failure is record:  # always: keeps the yield reachable for mypy
+            raise RuntimeError("start-up failed")
+        yield  # pragma: no cover  # makes this an async generator
+
+    return Starlette(lifespan=lifespan)
+
+
+def test_a_failed_start_up_through_the_real_uvicorn_reports_the_recorded_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Phase 8, H26: Uvicorn 0.54 ends a failed lifespan with sys.exit(3) inside
+    # Server.startup; the test above replaces Server.run, so it could not see that.
+    from src.api import main as api_main
+
+    monkeypatch.delenv("API_HOST", raising=False)
+    monkeypatch.setattr(api_main, "create_app", lambda settings: _failing_app(ExitCode.INDEX_STALE))
+    out = StringIO()
+
+    code = launcher.main(["--log-level", "warning"], stdout=out)
+
+    assert code == 35
+    assert out.getvalue().splitlines()[-1] == "RESULT: FAIL (exit 35 INDEX_STALE)"
+    assert out.getvalue().startswith("[FAIL] api: The index no longer matches the repository")
+    configure_logging()
+
+
+def test_uvicorns_exit_is_left_alone_when_the_lifespan_recorded_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.api import main as api_main
+
+    monkeypatch.delenv("API_HOST", raising=False)
+    monkeypatch.setattr(api_main, "create_app", lambda settings: _failing_app(None))
+    out = StringIO()
+
+    with pytest.raises(SystemExit) as raised:
+        launcher.main(["--log-level", "warning"], stdout=out)
+
+    assert raised.value.code == 3  # uvicorn.config.STARTUP_FAILURE
+    assert out.getvalue() == ""
+    configure_logging()
+
+
 @pytest.mark.anyio
 async def test_the_served_schema_names_no_external_host(indexed: IndexedRepo) -> None:
     async with running(make_app(indexed, PacedLLM())) as client:
