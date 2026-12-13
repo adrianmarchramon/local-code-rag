@@ -151,6 +151,21 @@ def tcp_listeners() -> set[str]:
     return {line.split()[3] for line in out.splitlines() if line.strip()}
 
 
+def image_listing(output: str) -> list[str]:
+    """``docker images -q --no-trunc`` as a sorted list: its lines are stable, its order is not.
+
+    Images created in the same second come back in any order (2026-12-13: 4 orders in 20 calls
+    with nothing changed), so comparing the raw output failed with the same images. Sorting keeps
+    every line, duplicates included: an added, removed, rebuilt or re-tagged image still differs.
+    """
+    return sorted(line.strip() for line in output.splitlines() if line.strip())
+
+
+def image_ids() -> list[str]:
+    """Every line ``docker images -q --no-trunc`` prints, in a stable order."""
+    return image_listing(run(["docker", "images", "-q", "--no-trunc"]).stdout)
+
+
 @contextmanager
 def sniffing(stack: Stack, services: tuple[str, ...]) -> Iterator[dict[str, SniffReport]]:
     """Run ``netns_sniffer.py`` in each service's network namespace for the ``with`` body.

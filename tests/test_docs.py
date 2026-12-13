@@ -83,6 +83,42 @@ def test_document_contains_no_absolute_user_paths() -> None:
     assert [m for line in _doc_lines() for m in USER_PATH.findall(line)] == []
 
 
+def test_document_records_the_measured_ollama_install_date() -> None:
+    """Sections 3.3 and 6 asked for it (`TODO(user)`); `stat` and the owner answered on 2026-12-13.
+
+    The birth times date the current installation or update only: the first one was not recorded.
+    """
+    lines = _doc_lines()
+    installation = [ln for ln in lines if ln.startswith("| Ollama installation (official script)")]
+    install_date = [ln for ln in lines if ln.startswith("| Ollama install date |")]
+    assert len(installation) == 1, "section 3.3: one installation row"
+    assert len(install_date) == 1, "section 6: one install-date row"
+    for line in installation + install_date:
+        assert "TODO(user)" not in line
+        assert "2026-09-13" in line
+        assert "current installation or update (0.34.0)" in line
+    assert "the first one was not recorded" in installation[0]
+    assert "the first installation was not recorded" in install_date[0]
+
+
+def test_document_records_the_owners_answers_to_sections_2_and_16() -> None:
+    """The owner answered the last open questions on 2026-12-13, in their own words where asked."""
+    lines = _doc_lines()
+    why = [ln for ln in lines if ln.startswith("Why 16384, and not 8192 or 32768?")]
+    wait = [ln for ln in lines if ln.startswith("Is a 4\u20135 minute answer acceptable")]
+    review = [ln for ln in lines if ln.startswith("**16.9 Owner's review (Gate 3)**")]
+    assert len(why) == len(wait) == len(review) == 1
+    assert "The owner's answer [U], 2026-12-13" in why[0]
+    assert "our measured ~4,900-token test prompt" in why[0]  # one needle prompt, not every prompt
+    assert "The owner's answer [U], 2026-12-13" in wait[0]
+    assert "reducing prompt size" in wait[0]
+    assert "The 1\u20133 minutes are measured in 22.1." in wait[0]
+    assert "the owner deferred it on purpose (2026-12-13) [U]" in review[0]
+    assert "Phase 7 evaluated only the `top_n` variant (F7-P1)" in review[0]
+    for line in why + wait + review:
+        assert "TODO(user)" not in line
+
+
 @pytest.mark.parametrize("reason", [reason.value for reason in DiscardReason])
 def test_document_names_every_discard_reason(reason: str) -> None:
     assert f"`{reason}`" in "\n".join(_doc_lines()), (

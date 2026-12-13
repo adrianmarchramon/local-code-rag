@@ -39,6 +39,7 @@ from stack_support import (
     SERVICES,
     UI_PORT,
     Stack,
+    image_ids,
     readable_tree,
     run,
     sentinels,
@@ -164,14 +165,14 @@ def test_up_starts_healthy_without_pulling_or_building_and_listens_on_loopback_o
     stack: Stack,
 ) -> None:
     stack.compose("down")
-    images = run(["docker", "images", "-q", "--no-trunc"]).stdout
+    images = image_ids()
     before = tcp_listeners()
 
     up = stack.compose("up", "-d", "--wait")
 
     assert stack.health() == dict.fromkeys(SERVICES, "healthy")
     assert not {"Pulling", "Building", "Built"} & set((up.stdout + up.stderr).split())
-    assert run(["docker", "images", "-q", "--no-trunc"]).stdout == images
+    assert image_ids() == images  # sorted: Docker's own order is not stable (stack_support)
     added = tcp_listeners() - before
     assert f"127.0.0.1:{UI_PORT}" in added
     assert all(address.startswith("127.") for address in added), added

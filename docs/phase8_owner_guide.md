@@ -114,14 +114,17 @@ most 5 MB. Replace the README's `TODO(user)` comment with `![Demo](docs/demo.gif
 
 ## 5. The key test (DoD 7)
 
-<!-- TODO(user): who does the two-minute check (F8-T3). -->
+F8-T3: an anonymous professional in the field, who had not seen the project, did it on
+2026-12-13 (`docs/decisions.md`, 22.7).
 
 A person who has not seen the project reads the README for two minutes and then brings the stack
 up following it. Not an AI agent (the owner's decision, 2026-12-13): an agent's model may run in
-the cloud, and it would see the answers and their citations. They index a repository they may
-see, never this project's directory (the preparation refuses it, H28). Note: did they understand
-what it does and why it is private (yes/no), the time to a first answer, and every step where
-they hesitated.
+the cloud, and it would see the answers and their citations. Time it with a stopwatch, not with
+an agent that sees the screen or the UI: the 2026-12-13 reviewer used one, and the owner
+accepted the run with that note because the answers were the reviewer's own. They index a
+repository they may see, never this project's directory (the preparation refuses it, H28). Note:
+did they understand what it does and why it is private (yes/no), the time to a first answer, and
+every step where they hesitated.
 
 ## 6. Back to the assistant
 
