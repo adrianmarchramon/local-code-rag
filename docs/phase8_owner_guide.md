@@ -19,6 +19,10 @@ time make docker-prepare REPO=/absolute/path/to/a/repository
 docker compose up -d --wait && docker compose ps    # three services, healthy
 ```
 
+`REPO` is another repository, not the clone itself: the preparation refuses this project's own
+directory, one inside it or one containing it (H28). To index this project, clone it a second
+time.
+
 Note:
 - the time of `make docker-prepare`, and whether it downloaded the models (your project
   downloads them once, 4.96 GB);

@@ -324,4 +324,8 @@ def test_the_post_draft_and_the_video_script_claim_no_more_than_the_readme() -> 
     assert "A person who has not seen the project" in key_test  # the owner, 2026-12-13
     assert "Not an AI agent" in key_test
     assert "never this project's directory" in key_test  # H28
+    clean_clone = " ".join(
+        guide.split("## 1. From a clean clone", 1)[1].split("## 2.", 1)[0].split()
+    )
+    assert "not the clone itself" in clean_clone  # H28: the guard refuses it
     assert "down -v" not in guide.replace("(`docker compose down`, no `-v`)", "")
