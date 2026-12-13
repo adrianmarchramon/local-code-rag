@@ -59,4 +59,4 @@ tcpdump, and positive controls.
 **Try it.** Two commands on your own repository: `make docker-prepare REPO=/path/to/repo`, then
 `docker compose up`.
 
-<!-- TODO(user): the link to the repository, once it is public. -->
+**The code, the decision log and the evaluation:** https://github.com/adrianmarchramon/local-code-rag

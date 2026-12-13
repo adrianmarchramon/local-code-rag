@@ -421,6 +421,16 @@ def test_the_clone_command_names_this_repository() -> None:
     assert "<this repository>" not in text
 
 
+def test_the_post_links_the_repository_the_readme_clones() -> None:
+    """Added after the push (2026-12-14): the post's link is the README's clone URL, no `.git`."""
+    post = (ROOT / "docs" / "post_draft.md").read_text(encoding="utf-8")
+    clone = re.search(r"git clone (https://github\.com/\S+)\.git && cd ", _readme())
+    assert clone, "the README's clone command"
+    links = re.findall(r"https://github\.com/\S+", post)
+    assert links == [clone.group(1)], links
+    assert "the link to the repository" not in post  # the TODO(user) it replaced
+
+
 def test_the_stack_table_has_the_locked_versions_and_the_right_phases() -> None:
     text = _readme()
     stack = text.split("### The stack, and the phase each piece entered", 1)[1]
