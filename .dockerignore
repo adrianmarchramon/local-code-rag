@@ -1,0 +1,17 @@
+# Phase 8: the Docker build context is an allow-list (policy 2). Everything is excluded, then
+# only what the images need is let back in; tests/test_docker_static.py pins this list and
+# tests/test_docker_images.py checks it against a real build context with sentinel files.
+# Never: eval/ (goldens, references, records), data/ (the verified index, models, /docs assets),
+# .env, .git, .venv, caches.
+*
+!src/
+!ui/
+!config/
+!.streamlit/
+!pyproject.toml
+!uv.lock
+# Excluded again inside what was let back in.
+**/__pycache__
+**/*.py[cod]
+**/.env*
+.streamlit/secrets.toml

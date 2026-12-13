@@ -73,9 +73,10 @@ testpaths = ["tests"]
 # Lets tests import `from src.<package>.<module> import ...` without installing the project.
 # "ui": the chat UI imports its sibling modules by name, as under `streamlit run` (Phase 6).
 pythonpath = [".", "ui"]
-addopts = ["-ra", "--strict-markers", "--strict-config", "-m", "not integration"]
+addopts = ["-ra", "--strict-markers", "--strict-config", "-m", "not integration and not docker"]
 markers = [
     "integration: needs a running local Ollama with the configured models; excluded by default, run with `make test-integration`",
+    "docker: needs Docker (no sudo) and builds or runs the images in a test project; may download (Phase 8); excluded by default, run with `make test-docker`",
 ]
 
 [tool.mypy]

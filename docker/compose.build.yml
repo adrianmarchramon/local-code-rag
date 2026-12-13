@@ -1,0 +1,14 @@
+# Used only by `make docker-prepare` (with compose.yaml): how the two images are built.
+# `docker compose up` reads compose.yaml alone, so it never builds (docs/decisions.md, 22).
+# Paths are relative to the project directory, the repository root.
+services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: api
+  ui:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      target: ui

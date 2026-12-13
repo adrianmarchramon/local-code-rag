@@ -1,0 +1,169 @@
+# local-code-rag on Docker: Ollama, the API and the chat UI, all on this machine.
+#
+#   make docker-prepare REPO=/absolute/path/to/your/repository   # once (see README.md)
+#   docker compose up                                             # then http://127.0.0.1:8501
+#
+# `docker compose up` never builds or pulls anything (pull_policy: never). `make docker-prepare`
+# builds the images (docker/compose.build.yml), downloads the models once with a temporary
+# route out for Ollama only (docker/compose.provision.yml), removes that route, then mounts and
+# indexes the repository and writes its path to .env.
+#
+# Networks: `internal` has no route out of this machine; Ollama and the API live only there.
+# The UI is also on `front`, only so that its port can be published, on 127.0.0.1 only. Nothing
+# else is published. The repository is mounted read-only. docs/decisions.md, section 22.
+
+name: local-code-rag
+
+x-hardened: &hardened
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: on-failure:3
+
+# Docker's client injects the proxies of ~/.docker/config.json into every container, unless the
+# variable is already set. The API and the UI never need one (their traffic stays on `internal`),
+# so they get explicit empty values: a second layer since H27 (a SOCKS proxy used to stop the API
+# at import time) was fixed in src/ollama_client.py.
+x-no-proxy: &no-proxy
+  HTTP_PROXY: ""
+  HTTPS_PROXY: ""
+  FTP_PROXY: ""
+  ALL_PROXY: ""
+  NO_PROXY: ""
+  http_proxy: ""
+  https_proxy: ""
+  ftp_proxy: ""
+  all_proxy: ""
+  no_proxy: ""
+
+services:
+  ollama:
+    <<: *hardened
+    image: ollama/ollama:0.34.0@sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba
+    pull_policy: never
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+    volumes:
+      - type: volume
+        source: models
+        target: /root/.ollama
+    networks: [internal]
+    healthcheck:
+      # The CLI is pinned to loopback: Docker may inject proxy variables, and Go would send a
+      # request for 0.0.0.0 (the image's OLLAMA_HOST) to the proxy. 127.0.0.1 is never proxied.
+      test: ["CMD", "env", "OLLAMA_HOST=127.0.0.1:11434", "ollama", "list"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 30s
+    # GPU (NVIDIA): not tested. Uncomment to give Ollama the host's GPUs; it needs the NVIDIA
+    # Container Toolkit on the host. Everything in README.md was measured on CPU.
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: all
+    #           capabilities: [gpu]
+
+  api:
+    <<: *hardened
+    image: local-code-rag-api:local
+    pull_policy: never
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/app:uid=10001,gid=10001,mode=0700
+    environment:
+      <<: *no-proxy
+      OLLAMA_BASE_URL: http://ollama:11434
+      LOCAL_ALLOWED_HOSTS: ollama
+      API_HOST: 0.0.0.0
+      API_ALLOW_NON_LOOPBACK: "1"
+      API_TRUSTED_HOSTS: api
+      REPO_PATH: /repo
+      VECTOR_STORE_DIR: /data/index
+      HOME: /home/app
+    volumes:
+      - type: bind
+        source: ${LCR_REPO_PATH:?no repository configured; run `make docker-prepare REPO=/absolute/path` first (it writes .env)}
+        target: /repo
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: volume
+        source: index
+        target: /data/index
+    networks: [internal]
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      # /health always answers 200: the body says whether the index is loaded and current.
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json, urllib.request as u;
+          b = json.load(u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:8000/health', timeout=5));
+          raise SystemExit(0 if b.get('status') == 'ok' and b.get('index_current') is True else 1)
+      interval: 10s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
+
+  ui:
+    <<: *hardened
+    image: local-code-rag-ui:local
+    pull_policy: never
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /home/app:uid=10001,gid=10001,mode=0700
+    environment:
+      <<: *no-proxy
+      API_URL: http://api:8000
+      API_ALLOW_NON_LOOPBACK: "1"
+      # The Makefile's UI_ENV, except the address: inside the container Streamlit listens on
+      # every interface, and only 127.0.0.1 is published (tests/test_compose_static.py).
+      STREAMLIT_SERVER_ADDRESS: 0.0.0.0
+      STREAMLIT_SERVER_PORT: "8501"
+      STREAMLIT_SERVER_HEADLESS: "true"
+      STREAMLIT_SERVER_SHOW_EMAIL_PROMPT: "false"
+      STREAMLIT_SERVER_FILE_WATCHER_TYPE: none
+      STREAMLIT_SERVER_RUN_ON_SAVE: "false"
+      STREAMLIT_SERVER_ENABLE_STATIC_SERVING: "false"
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+      STREAMLIT_BROWSER_SERVER_ADDRESS: 127.0.0.1
+      STREAMLIT_CLIENT_TOOLBAR_MODE: minimal
+      STREAMLIT_CLIENT_SHOW_ERROR_DETAILS: type
+      STREAMLIT_SERVER_ALLOWED_HOSTS: 127.0.0.1 localhost
+      HOME: /home/app
+    ports:
+      - "127.0.0.1:8501:8501"
+    networks: [internal, front]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import urllib.request as u;
+          r = u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:8501/_stcore/health', timeout=5);
+          raise SystemExit(0 if r.status == 200 else 1)
+      interval: 10s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  internal:
+    internal: true
+  front: {}
+
+volumes:
+  models: {}
+  index: {}

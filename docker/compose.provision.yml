@@ -1,0 +1,19 @@
+# Used only by `make docker-prepare` (with compose.yaml), and only while a model is missing:
+# Ollama gets a network with a route out (`egress`) to pull the base models from the Ollama
+# registry, and the project's Modelfile, read-only, to create the derived model. Only the
+# `ollama` service is started with this file. The repository is never mounted while this network
+# exists: the preparation restarts Ollama without it, removes it, and only then mounts and indexes
+# the repository (docs/decisions.md, 22). Paths are relative to the repository root.
+services:
+  ollama:
+    networks: [internal, egress]
+    volumes:
+      - type: bind
+        source: ./ollama/Modelfile
+        target: /provision/Modelfile
+        read_only: true
+        bind:
+          create_host_path: false
+
+networks:
+  egress: {}
