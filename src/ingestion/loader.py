@@ -23,8 +23,11 @@ Evaluation order per path (the first reason that rejects it is recorded):
    ``empty``;
 6. ``duplicate``, last and only among the survivors.
 
-CLI: ``python -m src.ingestion.loader [--repo PATH] [--rules-file PATH] [--list | --json]``
-(``make ingest``). The load runs under :class:`NetworkGuard`. Exit codes:
+CLI: ``python -m src.ingestion.loader [--repo PATH] [--rules-file PATH] [--list | --json]
+[--fail-on-unreadable]`` (``make ingest``). The load runs under :class:`NetworkGuard`.
+``--fail-on-unreadable`` (Phase 8, the container preparation): a file or directory that cannot
+be read is a failure, not a discard, because an index without it would look complete.
+Exit codes:
 
     0   documents loaded
     1   unexpected error (a bug; Python prints the traceback)
@@ -33,6 +36,7 @@ CLI: ``python -m src.ingestion.loader [--repo PATH] [--rules-file PATH] [--list 
     14  external network access attempted (blocked by the network guard)
     20  ingestion error: the root or the ignore rules are unusable
     21  no documents: the root is valid but nothing passed the filters
+    22  unreadable paths, with ``--fail-on-unreadable``: some file or directory cannot be read
 """
 
 from __future__ import annotations
@@ -85,6 +89,7 @@ class ExitCode(IntEnum):
     EXTERNAL_NETWORK = 14
     INGESTION = 20
     NO_DOCUMENTS = 21
+    UNREADABLE = 22
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,7 +244,19 @@ def _parser() -> argparse.ArgumentParser:
     output = parser.add_mutually_exclusive_group()
     output.add_argument("--list", action="store_true", help="print included paths, one per line")
     output.add_argument("--json", action="store_true", help="print the report as JSON")
+    parser.add_argument(
+        "--fail-on-unreadable",
+        action="store_true",
+        help="exit 22 if any file or directory cannot be read (an index without them would "
+        "look complete)",
+    )
     return parser
+
+
+def unreadable_counts(report: LoadReport) -> tuple[int, int]:
+    """Files and directories discarded because they could not be opened or read."""
+    reason = DiscardReason.UNREADABLE.value
+    return report.discarded_files.get(reason, 0), report.pruned_dirs.get(reason, 0)
 
 
 def _fail(out: TextIO, code: ExitCode, what: str, error: Exception) -> int:
@@ -277,13 +294,29 @@ def main(argv: Sequence[str] | None = None, *, stdout: TextIO | None = None) -> 
         blocked = ExternalNetworkAccessError(first.operation, first.destination)
         return _fail(out, ExitCode.EXTERNAL_NETWORK, "network", blocked)
     code = ExitCode.OK if result.documents else ExitCode.NO_DOCUMENTS
+    files, directories = unreadable_counts(result.report)
+    if code is ExitCode.OK and args.fail_on_unreadable and files + directories:
+        code = ExitCode.UNREADABLE
+        logger.error(
+            "ingestion.unreadable",
+            extra={"component": _COMPONENT, "files": files, "directories": directories},
+        )
     if args.json:  # machine-readable output only; the exit code carries the verdict
         out.write(json.dumps(result.report.to_dict(), indent=2, ensure_ascii=False) + "\n")
     elif args.list:
         out.write("".join(f"{doc.doc_id}\n" for doc in result.documents))
     else:
         out.write(result.report.render_text())
-        verdict = "OK" if code is ExitCode.OK else "FAIL (no file passed the filters)"
+        if code is ExitCode.UNREADABLE:
+            out.write(
+                f"[FAIL] unreadable: {files} files and {directories} directories cannot be "
+                "read by this user; make them readable and run it again\n"
+            )
+        verdict = {
+            ExitCode.OK: "OK",
+            ExitCode.NO_DOCUMENTS: "FAIL (no file passed the filters)",
+            ExitCode.UNREADABLE: "FAIL (unreadable paths)",
+        }[code]
         out.write(f"RESULT: {verdict} (exit {code.value} {code.name})\n")
     return int(code)
 

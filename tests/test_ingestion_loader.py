@@ -6,6 +6,7 @@ import os
 import socket
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -310,6 +311,7 @@ def test_exit_codes_are_stable() -> None:
         "EXTERNAL_NETWORK": 14,
         "INGESTION": 20,
         "NO_DOCUMENTS": 21,
+        "UNREADABLE": 22,  # Phase 8: --fail-on-unreadable
     }
 
 
@@ -330,3 +332,66 @@ def test_module_runs_as_a_script(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert result.stdout == "a.py\n"
     assert "RuntimeWarning" not in result.stderr
+
+
+# --- Phase 8: --fail-on-unreadable (the container preparation, F8-G10/G11) -----------------------
+
+
+@pytest.fixture
+def unreadable_repo(tmp_path: Path) -> Iterator[Path]:
+    """A repository with one unreadable file and one unreadable directory; permissions restored
+    afterwards so that pytest can delete it."""
+    repo = _sample_repo(tmp_path / "repo")
+    secret_file = repo / "src" / "private.py"
+    secret_file.write_bytes(b"x = 1\n")
+    secret_dir = repo / "locked"
+    _write(secret_dir, "inner.py", b"y = 2\n")
+    secret_file.chmod(0)
+    secret_dir.chmod(0)
+    # Not a skip: running these tests as root (which reads anything) must fail loudly.
+    assert not os.access(secret_file, os.R_OK), "the test needs a user that honours chmod 0"
+    try:
+        yield repo
+    finally:
+        secret_dir.chmod(0o755)
+        secret_file.chmod(0o644)
+
+
+def test_unreadable_paths_are_only_discards_without_the_flag(unreadable_repo: Path) -> None:
+    code, output = _run(["--repo", str(unreadable_repo)])
+
+    assert code == ExitCode.OK
+    assert loader.unreadable_counts(_load(unreadable_repo).report) == (1, 1)
+    assert output.endswith("RESULT: OK (exit 0 OK)\n")
+
+
+def test_fail_on_unreadable_exits_22_with_both_counts(
+    unreadable_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, output = _run(["--repo", str(unreadable_repo), "--fail-on-unreadable"])
+
+    assert code == ExitCode.UNREADABLE
+    assert "[FAIL] unreadable: 1 files and 1 directories cannot be read" in output
+    assert output.endswith("RESULT: FAIL (unreadable paths) (exit 22 UNREADABLE)\n")
+    assert '"event": "ingestion.unreadable"' in capsys.readouterr().err
+
+
+def test_fail_on_unreadable_counts_a_directory_alone(tmp_path: Path) -> None:
+    repo = _sample_repo(tmp_path / "repo")
+    locked = repo / "locked"
+    _write(locked, "inner.py", b"y = 2\n")
+    locked.chmod(0)
+    try:
+        code, output = _run(["--repo", str(repo), "--fail-on-unreadable", "--json"])
+    finally:
+        locked.chmod(0o755)
+
+    assert code == ExitCode.UNREADABLE
+    assert json.loads(output)["pruned_dirs"]["unreadable"] == 1  # the JSON report still prints
+
+
+def test_fail_on_unreadable_passes_a_readable_repository(tmp_path: Path) -> None:
+    code, output = _run(["--repo", str(_sample_repo(tmp_path)), "--fail-on-unreadable"])
+
+    assert code == ExitCode.OK
+    assert output.endswith("RESULT: OK (exit 0 OK)\n")
