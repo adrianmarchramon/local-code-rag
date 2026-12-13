@@ -1,12 +1,17 @@
 """Tests for the ollama adapter, driven by httpx.MockTransport (no real Ollama).
 
 The proxy test is the exception: it opens a real loopback socket to a closed port, which
-the suite-wide network guard allows.
+the suite-wide network guard allows. The Phase 8 import tests run a fresh interpreter.
 """
 
 import json
+import os
 import socket
-from collections.abc import Callable
+import subprocess
+import sys
+import textwrap
+from collections.abc import Callable, Mapping
+from pathlib import Path
 
 import httpx
 import pytest
@@ -292,3 +297,104 @@ def test_version_timeout_becomes_ollama_unavailable() -> None:
 
     with pytest.raises(OllamaUnavailableError, match="did not answer"):
         _client(handler).version()
+
+
+# --- Phase 8 (H27): importing the adapter where the package's default client cannot be built --
+#
+# Each case runs in a fresh interpreter (``ollama`` is already imported in this one), under the
+# network guard. The child reports names and booleans only, never a variable's value.
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SOCKS_PROXY = "socks5://203.0.113.10:1080"  # TEST-NET-3; httpx without socksio cannot build it
+ENTRY_POINTS = (  # every `python -m` behind make api, index, search, retrieve, ask and health
+    "src.api.__main__",
+    "src.indexing.build_index",
+    "src.indexing.search",
+    "src.retrieval.cli",
+    "src.generation.cli",
+    "src.health_check",
+)
+
+_IMPORT = textwrap.dedent(
+    """
+    import importlib, json, os, sys
+
+    sys.path[:0] = [sys.argv[1]]
+    from src.network_guard import NetworkGuard
+
+    before = dict(os.environ)
+    with NetworkGuard() as guard:
+        for module in sys.argv[2:]:
+            importlib.import_module(module)
+    changed = sorted(name for name in before if os.environ.get(name) != before[name])
+    print(json.dumps({
+        "violations": [repr(v) for v in guard.violations],
+        "changed": changed,
+        "ollama": "ollama" in sys.modules,
+    }))
+    """
+)
+
+
+def _import_fresh(tmp_path: Path, hostile: Mapping[str, str], *modules: str) -> object:
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path), "LC_ALL": "C.UTF-8",
+           "ORT_DISABLE_TELEMETRY": "1", **hostile}  # fmt: skip
+    # S603: trusted input only (this interpreter, a constant script, the repo's module names).
+    result = subprocess.run(  # noqa: S603
+        [sys.executable, "-I", "-c", _IMPORT, str(REPO_ROOT), *modules],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("ALL_PROXY", SOCKS_PROXY),
+        ("all_proxy", SOCKS_PROXY),
+        ("HTTPS_PROXY", "socks5h://203.0.113.10:1080"),
+        ("HTTP_PROXY", "bogus://203.0.113.10"),  # httpx: unknown proxy scheme
+        ("SSL_CERT_FILE", "{tmp}/missing-ca.pem"),  # httpx: FileNotFoundError
+        ("OLLAMA_HOST", "[::bad"),  # urllib: invalid IPv6 URL
+    ],
+)
+def test_the_adapter_imports_where_the_default_client_could_not_be_built(
+    tmp_path: Path, name: str, value: str
+) -> None:
+    hostile = {name: value.format(tmp=tmp_path)}
+
+    report = _import_fresh(tmp_path, hostile, "src.ollama_client")
+
+    # Imported, nothing tried to leave, and the variable is back exactly as it was.
+    assert report == {"violations": [], "changed": [], "ollama": True}
+
+
+def test_every_entry_point_imports_with_all_of_them_at_once(tmp_path: Path) -> None:
+    hostile = {
+        "ALL_PROXY": SOCKS_PROXY,
+        "https_proxy": "bogus://203.0.113.10",
+        "SSL_CERT_FILE": str(tmp_path / "missing-ca.pem"),
+        "OLLAMA_HOST": "[::bad",
+    }
+
+    report = _import_fresh(tmp_path, hostile, *ENTRY_POINTS)
+
+    assert report == {"violations": [], "changed": [], "ollama": True}
+
+
+def test_only_the_variables_the_default_client_reads_are_hidden() -> None:
+    from src import ollama_client
+
+    hidden = [
+        "ALL_PROXY", "all_proxy", "HTTP_PROXY", "https_proxy", "FTP_PROXY", "NO_PROXY",
+        "OLLAMA_HOST", "SSL_CERT_FILE", "SSL_CERT_DIR",
+    ]  # fmt: skip
+    kept = ["PATH", "HOME", "OLLAMA_BASE_URL", "OLLAMA_MODELS", "PROXY", "proxy_setting"]
+    assert all(ollama_client._read_by_the_default_client(name) for name in hidden)
+    assert not any(ollama_client._read_by_the_default_client(name) for name in kept)

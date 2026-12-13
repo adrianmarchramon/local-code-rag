@@ -7,6 +7,7 @@ Checks and tests depend on :class:`OllamaClient` and the plain dataclasses below
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -17,7 +18,6 @@ from typing import Any, Final, Protocol
 
 import httpx
 
-import ollama
 from src.errors import (
     ContextBudgetError,
     EmbeddingInputTooLongError,
@@ -27,6 +27,36 @@ from src.errors import (
     OllamaUnavailableError,
     VerificationError,
 )
+
+# Phase 8 (H27): importing ``ollama`` builds the package's default client (``_client =
+# Client()`` in its ``__init__``), which reads the environment: the proxy variables, then
+# ``SSL_CERT_FILE``/``SSL_CERT_DIR`` (httpx's ``trust_env``) and ``OLLAMA_HOST``. A SOCKS or
+# malformed proxy, a missing CA file or a malformed ``OLLAMA_HOST`` made the import itself
+# fail, so ``make api``, ``make index`` and the other CLIs died before reading their settings.
+# This project never uses that client (:class:`OllamaHttpClient` builds its own, with an
+# explicit host and ``trust_env=False``), so the import runs with those variables hidden and
+# they are put back, unchanged, as soon as it returns. It happens once, at start-up.
+_READ_BY_THE_DEFAULT_CLIENT: Final = frozenset({"OLLAMA_HOST", "SSL_CERT_FILE", "SSL_CERT_DIR"})
+
+
+def _read_by_the_default_client(name: str) -> bool:
+    """Whether the default client reads ``name`` (proxies by urllib's rule: any ``*_proxy``)."""
+    return name.lower().endswith("_proxy") or name in _READ_BY_THE_DEFAULT_CLIENT
+
+
+@contextmanager
+def _hidden_from_the_default_client() -> Iterator[None]:
+    hidden = {name: os.environ[name] for name in os.environ if _read_by_the_default_client(name)}
+    for name in hidden:
+        del os.environ[name]
+    try:
+        yield
+    finally:
+        os.environ.update(hidden)
+
+
+with _hidden_from_the_default_client():
+    import ollama
 
 _MAX_SERVER_MESSAGE_CHARS: Final = 300
 # Ollama 0.34.0's answer to /api/embed with truncate=false and an input over the model's
