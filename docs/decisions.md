@@ -18,6 +18,7 @@
 | 2026-12-04 | 6: API and UI (Steps 6–7 and closure) | The traceability of the sources, the self-hosted `/docs`, the complete application on a synthetic repository, the owner's A7 and key test (section 20). Phase 6 closed: all seven Definition of Done items ✔ (20.9). |
 | 2026-12-04/11 | 7: RAGAS evaluation (Steps 1–5) | The owner's references, the local judge, the RAGAS adapter, the two-stage harness and the numeric record, tested with fakes and with the real model on a synthetic repository; no real batch yet (section 21). Steps 6–7 and the closure are planned. |
 | 2026-12-11/12 | 7: RAGAS evaluation (Steps 6–7 and closure) | The protocol fixed and committed before measuring, the comparison and the report, the owner's runs and the verdict `no_demonstrated_improvement`; the variant not adopted (section 21). Phase 7 closed: all seven Definition of Done items ✔ (21.20). |
+| 2026-12-12/13 | 8: Packaging and presentation (B1–B8, Gate 2) | The Docker images and the Compose stack, prepared by one `make` target; the README with its diagram and GIF, the video script and the post draft; two Phase 6 defects fixed (20.18), and H26 and H27 (22.2); the owner's Gate 2 (section 22). Phase 8 stays open: DoD 1–6 and criterion 5 ✔, the key test (DoD 7) pending (22.7). |
 
 ## 0. How to read this document
 
@@ -3348,7 +3349,7 @@ With this turn's code and this section in place: only 21.19 was written afterwar
 
 Phase 8 packages the assistant with Docker Compose (Ollama, the API and the UI, prepared by one explicit `make` target), and presents it: README, diagram, demo, script and post. Nothing verified changes: the fingerprint stays `8428bafe…`, and the verified index is never rebuilt or mounted. The approved plan is `docs/phase8_plan.md`.
 
-**Status: Phase 8 in progress** (2026-12-12). This section is completed at the closure (B8).
+**Status: Phase 8 open, waiting for the key test** (2026-12-13). B1–B8 are done; DoD 1–6 and criterion 5 are ✔ (22.6, 22.7). DoD 7, the two-minute check by someone who has not seen the project, has not been run: by the owner's decision (2026-12-13), the closure and the tag `phase-8-complete` wait for it.
 
 **22.1 Measurements** [M], 2026-12-12, i7-1355U, CPU only, Docker 29.1.3, Compose 2.40.3, in the test project `lcr-test` on a synthetic five-file repository
 
@@ -3374,7 +3375,7 @@ Phase 8 packages the assistant with Docker Compose (Ollama, the API and the UI, 
 | — | Review of the script | Compose prefers a shell variable to `.env`: with `LCR_REPO_PATH` exported, `make docker-prepare REPO=/a` would have indexed another path | The script exports the configured path for its own calls and warns |
 | — | The first re-index with the UI running | The egress check refused any container of the project on a network with a route out, the UI included (on `front` by F8-P2) | It now checks what the plan said: the provisioning network is gone, and `ollama` and `api` are only on internal networks |
 
-**22.3 Network log** [M], UTC. Every contact outside the machine that the assistant caused or saw during the implementation. The downloads stayed within the list approved at Gate 1 (about 9.0 GB); the registry contacts of cached builds were only found in B8. Nothing was published
+**22.3 Network log** [M], UTC. Every contact outside the machine that the assistant caused or saw during the implementation. The downloads stayed within the list approved at Gate 1 (about 9.0 GB); the registry contacts of cached builds were only found in B8. The last row is the owner's Gate 2 run, as the owner reported it [U]. Nothing was published
 
 | When | Host | What | Size |
 |---|---|---|---|
@@ -3388,10 +3389,69 @@ Phase 8 packages the assistant with Docker Compose (Ollama, the API and the UI, 
 | 20:41–20:46, 20:48–20:52, 20:53:52–20:57:32 | `example.com`, `1.1.1.1:443` | Three runs of `make test-docker` (B5), one positive control each | 3 DNS queries, 3 TCP connections |
 | B5, a fully cached build | `91.189.91.97:80` | The only root-owned TCP socket to a public address seen in a 75 s window; [H] Ubuntu's connectivity check. B8 did see registry contacts on cached builds (next row) | — |
 | 2026-12-13 02:40:18–02:44:01 | `example.com`, `1.1.1.1:443`; `140.82.121.34:443`, `35.174.58.52:443`, `104.18.43.178:443` (02:40:21–23); `99.84.152.60:443` (02:42:40) | The B8 battery, one `make test-docker` with the owner's OK and its positive control. The host's root-owned TCP sockets were sampled every 0.5 s, public peers only. Three connections as the images were built, to addresses that by their ranges belong to GitHub, AWS and Cloudflare: [H] BuildKit checking the pinned base images at ghcr.io and Docker Hub. One to CloudFront 40 s after Ubuntu's `motd-news` timer fired as root: [H] not the project. No lookup was made to confirm who owns them; a connection shorter than 0.5 s could be missed | 1 DNS query, 1 TCP connection; the registry traffic was not measured |
+| 2026-12-13, the owner's Gate 2 run (times not reported) | `registry.ollama.ai`; `1.1.1.1:443`; [H] the image registries, as in every build (22.1) | `qwen2.5-coder:7b` and `nomic-embed-text` into the owner's project (the Ollama image and the build cache were already on the machine); the guide's positive control, without data | 4.96 GB; 1 TCP connection |
 
 The plan approved two positive-control packets; there were eight DNS queries and eight TCP connections, none carrying data. `make test-docker` makes one of each per run, as the README says. Disclosed to the owner at Gate 2; the B8 run had the owner's OK.
 
 **22.4 Disclosure** [M]. While looking for the verdict line of `eval/ragas_report.md`, a search also displayed part of its line 79, in the Limits section: a general limit of the self-evaluation, with no question, answer or per-question figure. Only the verdict line and "The four metrics" may be read. Disclosed to the owner at Gate 2. Nothing else in `eval/` was opened, and its 23 files keep the names and sha256 they had when Phase 8 started.
+
+**22.5 The owner's checks (Gate 2)** [U], 2026-12-13, `docs/phase8_owner_guide.md`, on the owner's machine and a repository of the owner's choice; aggregates only
+
+| Check | Result |
+|---|---|
+| Before the run | 7 commits, `41eb85c` to `005aa10`; `make check` 2,668 passed; fingerprint OK |
+| Clean clone, `make docker-prepare` (DoD 1) | 3,274.7 s (54.6 min): the models downloaded (4.96 GB) and 4,287 chunks embedded on the CPU. The Ollama image and the build cache were reused, so the plan's "from-scratch run" was not from scratch for those two; the owner accepted it. Every step matched the README |
+| The three `model` lines | `as evaluated`: `dae161e27b0e`, `0a109f422b47`, `e8af2b0938df` |
+| `docker compose up -d --wait` | 3 services healthy |
+| The capture during a start, one question in the UI and the positive control (5c) | `control-connected` printed. 4,252 packets inside the project. Leaving it: 8 to `1.1.1.1.443` and 4 to the control container (`172.19.0.3.51526`), that is the control; 45 to `224.0.0.251.5353` (mDNS) and 48 to `239.255.255.250.3702` (WS-Discovery), all from a bridge's gateway address (`.1`), the host; nothing else. 0 packets from the stack's containers to an address outside the project |
+| `ss`, listening TCP sockets (5f) | Loopback only with the stack up and down; the stack adds only `127.0.0.1:8501` |
+| The GIF, `docs/demo.gif` | Recorded by the owner on a repository the owner may show. 626,509 B (0.60 MB, limit 5 MB), 1000 × 547, sha256 `a0e939e9…` [M]; the assistant has not opened it |
+| `make check` with the GIF | 2,668 passed |
+| The key test (DoD 7) | Not run yet |
+
+*The multicast.* The guide's "Expected" did not list it, so it was reported as a finding; the owner chose to record it and fix the guide (2026-12-13).
+- [U] Its source is the host's own address on a Docker bridge, not a container.
+- [M] On this host, `avahi-daemon` listens on `0.0.0.0:5353` and `gvfsd-wsdd` on `172.17.0.1:3702`. [H] They sent it, announcing on every interface, Docker's bridges included.
+- [M] The host forwards no multicast (`net.ipv4.conf.all.mc_forwarding` = 0).
+- So it is the host's traffic, it stays on the machine, and it is not traffic of the stack. The guide now names both groups.
+
+**22.6 Criterion 5: privacy**
+
+| | Check | Status | Evidence |
+|---|---|---|---|
+| a | The suite runs under the network guard, which fails any test with `violations != ()` (`tests/conftest.py`) | ✔ [M] | `make check` (22.8) |
+| b | Ollama and the API cannot resolve or connect outside; a positive control can | ✔ [M] | `test_ollama_and_the_api_cannot_reach_outside_and_the_probe_can`; the B1 and B4 probes (22.3); the B8 battery |
+| c | The owner's capture with `sudo` | ✔ [U] | 22.5: the control seen, 0 packets from the stack's containers outside the project, the host's multicast explained |
+| d | The UI makes no outbound attempt | ✔ [M] | The launcher (20.18, A3.2) and `tests/test_ui_launcher.py`; in Docker, `test_a_question_is_answered_with_citations_and_nothing_leaves_the_project` (0 external peers and only the project's names, per service) |
+| e | No image layer holds private data | ✔ [M] | `test_the_real_context_holds_only_the_allowed_entries`, `test_no_layer_holds_private_data_or_swagger_files` |
+| f | Listening sockets: loopback only | ✔ [M] [U] | `test_up_starts_healthy_without_pulling_or_building_and_listens_on_loopback_only`; the owner's `ss` (22.5) |
+| g | A hostile environment changes nothing | ✔ [M] | `test_a_hostile_environment_changes_nothing`; H27 fixed on the host and kept in Docker (22.2) |
+| h | Telemetry is off | ✔ [M] | `test_telemetry_is_off_in_every_container`; `ORT_DISABLE_TELEMETRY=1` in the base stage (`tests/test_docker_static.py`) |
+| i | Every download is logged | ✔ [M] [U] | 22.3, the owner's run included; within the list approved at Gate 1. The registry contacts of builds are measured, not explained (22.1) |
+
+**22.7 Definition of Done** (`rag_phase8.md`, with the approved plan)
+
+| # | Item | Status | Evidence |
+|---|---|---|---|
+| 1 | From a clean clone, `make docker-prepare`, then `docker compose up` | ✔ [U] [M] | The owner's run (22.5); in the B8 battery, the preparation tests and `test_up_starts_healthy_without_pulling_or_building_and_listens_on_loopback_only` |
+| 2 | A Mermaid diagram | ✔ [M] | The README's diagram; `test_the_diagram_shows_what_runs_and_marks_it_local` |
+| 3 | The README | ✔ [M] | `tests/test_readme.py`; the owner's motivation and learnings (F8-T1, F8-T2: "regressions on the development queries", corrected from "held-out queries" with the owner's OK, since the holdout was never spent, 16.16); the GIF |
+| 4 | The video | ✔ script and GIF | `docs/video_script.md`; `docs/demo.gif` (22.5). Recording and publishing a full video are the owner's, outside this phase |
+| 5 | The post | ✔ draft | `docs/post_draft.md` with the owner's words; the repository's link stays `TODO(user)` until it is public; publishing is the owner's |
+| 6 | Polish | ✔ [M] | Link and anchor tests; `docs/publication_checklist.md`; `ruff` and `mypy --strict` clean (22.8); no step differed from the README in the owner's run |
+| 7 | **Key test**: someone who has not seen the project reads the README for two minutes, understands what it does and why it is private, and brings the stack up | ⏳ pending | Not run. The closure and the tag wait for it (the owner's decision, 2026-12-13); the procedure is the guide's section 5, and F8-T3 is `TODO(user)` |
+
+Throughout: zero external calls at run time (22.6) and the fingerprint `8428bafe…` intact (22.8).
+
+**22.8 Closure checks** [M], 2026-12-13
+
+| Check | Result |
+|---|---|
+| `make check` | 2,670 passed, 64 deselected (the `integration` and `docker` markers) (ruff, `mypy --strict`, the suite under the guard); fingerprint OK |
+| New defenses | `tests/test_readme.py`: the owner's words identical in the README and the post; the learnings tied to 16.16; the capture's expectation in the guide. 7 mutations caught, each file restored to the same sha256 |
+| `eval/` | 23 files. The last full comparison with Phase 8's start, in the B8 battery (2026-12-13 02:44:01Z), found every name and sha256 unchanged, and no file was modified after it. The 18 tracked files are identical to `phase-7-complete` (git). The start's record was in a scratch directory that was cleared before the closure, so the comparison could not be repeated; the closure's inventory digest is `1b269378…` |
+| The test project's objects, deleted with the owner's OK | Volumes `lcr-test_index` and `lcr-test_models`; images `lcr-test-api:local`, `lcr-test-ui:local` and `python:3.11-slim@sha256:70328419…`; 5.0 GB freed. `ollama/ollama:0.34.0` stays: the owner's project uses it. [H] The owner's next build may fetch the base image again (45.6 MB) if the build cache no longer holds it |
+| The verified index and the corpus | Generation `…1fa485b5` never rebuilt or mounted; corpus `5c288080…`; both inside the fingerprint |
 
 ## Appendix: Evidence and reproduction
 

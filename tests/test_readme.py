@@ -221,6 +221,27 @@ def test_the_owners_sections_exist_and_are_marked_until_written(heading: str, to
         assert todo in section
 
 
+def test_the_learnings_claim_only_what_section_16_records() -> None:
+    """F8-T2 as corrected at Gate 2: the modes regressed on dev; the holdout was never spent."""
+    learned = " ".join(_section(_readme(), "## What I learned").split())
+    post = " ".join((ROOT / "docs" / "post_draft.md").read_text(encoding="utf-8").split())
+    decisions = " ".join((ROOT / "docs" / "decisions.md").read_text(encoding="utf-8").split())
+    if "TODO(user)" not in learned:
+        assert "regressions on the development queries" in learned
+    for document in (learned, post):
+        assert "held-out" not in document.lower()
+    assert "The holdout stays unspent" in decisions
+
+
+def test_the_capture_expects_the_hosts_multicast_and_nothing_else() -> None:
+    guide = " ".join((ROOT / "docs" / "phase8_owner_guide.md").read_text(encoding="utf-8").split())
+    expected = guide[guide.index("**Expected:**") : guide.index("The capture sees")]
+    for allowed in ("`1.1.1.1.443`", "`224.0.0.251.5353`", "`239.255.255.250.3702`"):
+        assert allowed in expected, allowed
+    assert "not from a container" in expected
+    assert "Any other destination is a finding: stop" in expected
+
+
 def test_the_licence_is_mit_and_no_absolute_path_is_named() -> None:
     assert (ROOT / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
     text = _readme()
@@ -243,8 +264,10 @@ def test_the_post_draft_and_the_video_script_claim_no_more_than_the_readme() -> 
         assert "/home/" not in document
         assert "30b" not in document.lower()
     assert f"at most {GIF_LIMIT // (1024 * 1024)} MB" in script
-    for todo in ("F8-T1", "F8-T2"):
-        assert todo in post  # the owner's words, until written
+    readme = _readme()
+    for heading, todo in (("## Why", "F8-T1"), ("## What I learned", "F8-T2")):
+        words = " ".join(_section(readme, heading).split())
+        assert (todo in post) if "TODO(user)" in words else (words in post), heading
     assert "every build also checks in with the image registries" in post  # B8, 22.3
     assert "Downloads happen once" not in post
     guide = (ROOT / "docs" / "phase8_owner_guide.md").read_text(encoding="utf-8")

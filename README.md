@@ -3,11 +3,15 @@
 Ask questions about a codebase and get answers that cite the file, the symbol and the lines they
 come from, without a single line of that code leaving your machine.
 
-<!-- TODO(user): docs/demo.gif, at most 5 MB (shot list in docs/video_script.md). -->
+![Demo](docs/demo.gif)
 
 ## Why
 
-<!-- TODO(user): motivation, in your words (F8-T1). -->
+Cloud coding assistants are convenient, but many repositories cannot leave the machine—whether
+for client confidentiality, security policy, or simply wanting full control over your own code. I
+built this to see how far a genuinely local, CPU-only RAG assistant can go on an ordinary laptop
+without giving up verifiable answers: every claim must cite a real file and line range, and
+privacy must be proven by tests and packet captures rather than assumed.
 
 ## What it does
 
@@ -210,7 +214,14 @@ still experimental. Details and provenance: `eval/ragas_report.md` and
 
 ## What I learned
 
-<!-- TODO(user): learnings, in your words (F8-T2). -->
+Measuring before assuming changed almost every design choice. Hybrid search, a cross-encoder
+reranker, a larger 14B model, and a wider context window all looked better on paper, yet each
+either introduced regressions on the development queries, pushed latency and swap too far, or
+showed no measurable gain under pre-registered rules—so simpler vector retrieval with a 7B model
+won on evidence. Enforcing real offline privacy also turned out to be much harder than
+disconnecting a single client: native telemetry flags, registry contacts during cached builds, UI
+IP lookups, and container network boundaries all had to be verified empirically with strace,
+tcpdump, and positive controls.
 
 ## Development
 

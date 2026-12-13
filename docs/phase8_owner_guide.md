@@ -84,8 +84,11 @@ In the first terminal, while `tcpdump` runs:
 
 **Expected:** many packets inside the project; outside it, only the control's connection, that
 is `1.1.1.1.443` and its replies to the control container's own address (also in the front
-subnet). Any other destination is a finding: stop and report it. Then delete the
-capture: `rm -r "$C"` (the file is yours, thanks to `-Z`).
+subnet). The host's own multicast may also appear, sent from a bridge's gateway address (`.1`),
+not from a container: `224.0.0.251.5353` (mDNS) and `239.255.255.250.3702` (WS-Discovery). At
+Gate 2 these were 45 and 48 packets, most likely from the host's `avahi-daemon` and
+`gvfsd-wsdd`; the host does not forward multicast (docs/decisions.md, 22.5). Any other destination is a finding: stop
+and report it. Then delete the capture: `rm -r "$C"` (the file is yours, thanks to `-Z`).
 
 The capture sees the containers' IP traffic. It cannot see names that Docker's resolver looks
 up for the UI from the host; those are checked by `make test-docker` inside each container.

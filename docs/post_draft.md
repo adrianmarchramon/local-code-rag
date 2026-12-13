@@ -8,7 +8,11 @@ README or `docs/decisions.md`; check them again against those before publishing
 
 ## A code assistant that never sends your code anywhere
 
-<!-- TODO(user): the opening, in your words: why you built it (F8-T1). -->
+Cloud coding assistants are convenient, but many repositories cannot leave the machine—whether
+for client confidentiality, security policy, or simply wanting full control over your own code. I
+built this to see how far a genuinely local, CPU-only RAG assistant can go on an ordinary laptop
+without giving up verifiable answers: every claim must cite a real file and line range, and
+privacy must be proven by tests and packet captures rather than assumed.
 
 **The problem.** Code assistants are useful, and most of them send your code to someone else's
 servers. For a private repository, a client's code or anything under an NDA, that is often not
@@ -43,7 +47,14 @@ questions, and nobody calibrated it against a human.
 
 **What I learned.**
 
-<!-- TODO(user): your learnings (F8-T2). -->
+Measuring before assuming changed almost every design choice. Hybrid search, a cross-encoder
+reranker, a larger 14B model, and a wider context window all looked better on paper, yet each
+either introduced regressions on the development queries, pushed latency and swap too far, or
+showed no measurable gain under pre-registered rules—so simpler vector retrieval with a 7B model
+won on evidence. Enforcing real offline privacy also turned out to be much harder than
+disconnecting a single client: native telemetry flags, registry contacts during cached builds, UI
+IP lookups, and container network boundaries all had to be verified empirically with strace,
+tcpdump, and positive controls.
 
 **Try it.** Two commands on your own repository: `make docker-prepare REPO=/path/to/repo`, then
 `docker compose up`.
