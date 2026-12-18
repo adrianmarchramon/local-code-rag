@@ -19,6 +19,7 @@
 | 2026-12-04/11 | 7: RAGAS evaluation (Steps 1–5) | The owner's references, the local judge, the RAGAS adapter, the two-stage harness and the numeric record, tested with fakes and with the real model on a synthetic repository; no real batch yet (section 21). Steps 6–7 and the closure are planned. |
 | 2026-12-11/12 | 7: RAGAS evaluation (Steps 6–7 and closure) | The protocol fixed and committed before measuring, the comparison and the report, the owner's runs and the verdict `no_demonstrated_improvement`; the variant not adopted (section 21). Phase 7 closed: all seven Definition of Done items ✔ (21.20). |
 | 2026-12-12/13 | 8: Packaging and presentation (B1–B8, Gate 2) | The Docker images and the Compose stack, prepared by one `make` target; the README with its diagram and GIF, the video script and the post draft; two Phase 6 defects fixed (20.18), and H26 and H27 (22.2); the owner's Gate 2 and the key test (section 22). Phase 8 closed: all seven Definition of Done items ✔ (22.7). |
+| 2026-12-13/18 | After Phase 8 | Publication, the white paper with its claims and tests, and the corrections to the README and to this log (section 23). |
 
 ## 0. How to read this document
 
@@ -34,6 +35,8 @@ Every figure or factual claim carries its provenance:
 | `[E]` | Estimate computed from the figures above; the calculation is shown and assumptions are labelled |
 
 In sections 7–9 (Phase 1), `[M]` means measured on this host on 2026-11-25 (UTC).
+
+Added on 2026-12-18 (23.3): after Phase 1, each `[M]` carries the date where it is used. Later sections also use `[H]` for a hypothesis (as in 22.1), and `[C]` (code) and `[V]` (documentation), the labels of `docs/phase8_plan.md`.
 
 `TODO(user)` marks a sentence that needs the owner's own judgment, or a fact nobody recorded. Each one carries the question to answer.
 
@@ -3462,6 +3465,70 @@ Throughout: zero external calls at run time (22.6) and the fingerprint `8428bafe
 | `eval/` | 23 files. The last full comparison with Phase 8's start, in the B8 battery (2026-12-13 02:44:01Z), found every name and sha256 unchanged, and no file was modified after it. The 18 tracked files are identical to `phase-7-complete` (git). The start's record was in a scratch directory that was cleared before the closure, so the comparison could not be repeated; the closure's inventory digest is `1b269378…` |
 | The test project's objects, deleted with the owner's OK | Volumes `lcr-test_index` and `lcr-test_models`; images `lcr-test-api:local`, `lcr-test-ui:local` and `python:3.11-slim@sha256:70328419…`; 5.0 GB freed. `ollama/ollama:0.34.0` stays: the owner's project uses it. [H] The owner's next build may fetch the base image again (45.6 MB) if the build cache no longer holds it. Created again by the runs before publication (2026-12-13, 22.3): volumes `lcr-test_models` (4,957,393,322 B) and `lcr-test_index` (618,158 B), images `lcr-test-api:local` (1.04 GB) and `lcr-test-ui:local` (828 MB); they stay until the owner decides |
 | The verified index and the corpus | Generation `…1fa485b5` never rebuilt; mounted once, read-only, by the AI agent's run (H28). Corpus `5c288080…`. Both inside the fingerprint, which hashes the manifest's digests, not the files. Every load rewrites the generation's sqlite and HNSW files, as accepted in Phase 3 (13.1, "Chroma reads"). Re-measured on copies at the closure: one open adds a row to `acquire_write` and changes no other table; a load rewrites `data_level0.bin` and `length.bin`; with the 658 stored vectors as probes, the top 10 and the distances are identical after one load and after five |
+
+## 23. After Phase 8 — Publication, the white paper and corrections
+
+**23.1 Publication** [U], 2026-12-13/14
+
+- The owner reviewed the GIF and kept `project_context/` in the public repository, then pushed `main` with the tag `phase-8-complete`, and after it the post's link (22.8).
+- The test project's objects created again before publication (22.8, "they stay until the owner decides") were deleted with the owner's OK: volumes `lcr-test_models` and `lcr-test_index`, images `lcr-test-api:local` and `lcr-test-ui:local`. `ollama/ollama:0.34.0` stays: the owner's project uses it.
+- The two clones used by the key test (22.7), the application and the repository it indexed, were deleted. The Compose project `local-code-rag` had no container or network left; its volumes stay. [M] The corpus was then prepared again at the owner's request (`make docker-prepare`): exit 0 in 5 min 43 s, 88 documents and 658 nodes, no model downloaded.
+
+**23.2 The white paper**, 2026-12-14 to 2026-12-18
+
+- `docs/white_paper.pdf`, 27 pages, for engineers: the design, the evaluation and the privacy evidence of Phases 0–8 in one document. Its LaTeX source is embedded in the PDF as an attachment, and two offline `pdflatex` passes rebuild the PDF byte for byte, with or without `SOURCE_DATE_EPOCH` [M].
+- Its order of evidence is this log's: what runs is what the code says; a figure is the latest dated measurement here; the README and the drafts come after; `project_context/` states intent only. It was written without reading the golden files, the references, the baselines, the records, `data/`, `.env` or the corpus, and of `eval/ragas_report.md` only its verdict line and its four-metric table.
+- `docs/white_paper_claims.json` holds its 400 claims. Each has a source: a file, its section and literal fragments found there in order, or, for the owner's statements of 2026-12-14, the claims they were checked against.
+- `tests/test_white_paper.py` (429 tests, with `tests/white_paper_support.py`, standard library only) fails in these cases:
+  - a figure, date or digest of the paper has no claim;
+  - a fragment has left its section;
+  - an owner's statement, or the README's "What I learned", differs from the paper;
+  - a remote link, a user path or an unembedded font appears;
+  - the PDF or its source differs from the recorded sha256.
+- 24 mutations, one for each of those failures, were each caught, and every file was restored [M], 2026-12-14.
+- Built and tested without network, under `bwrap --unshare-net` [M], 2026-12-14. Under `strace`, the build made no network call, and the paper's tests made one `bind` to `::1` and no connection. `make check-fingerprint`: OK, `8428bafe…`.
+- The owner's statements were adjusted to this log and approved sentence by sentence (2026-12-14). On 2026-12-18 [U]:
+  - the delegated DoD judgments (9.8, 12.5) read "judged by a development tool under the owner's delegation";
+  - one statement says that the cached builds' outside connections were "probably" BuildKit contacting the registries, which 22.1 holds as a hypothesis;
+  - a table of contents and a page per section replaced the 20-page limit.
+- `make check` [M], 2026-12-18: 3,127 passed, 64 deselected. That is the 2,698 of 22.8 plus the paper's 429.
+
+**23.3 Corrections** [U], 2026-12-18, at the owner's request. Earlier entries are not rewritten; each correction names the source that wins.
+
+The README:
+
+| Was | Now | Source |
+|---|---|---|
+| "split along syntax" (Architecture) | Python along its syntax | 11.2 |
+| "A larger model would answer better and would not run" | The plan's larger model does not fit in RAM; a 14B ran and was no better on the development code questions | 2.2; 19.3–19.4 |
+| "Nothing is cut at a fixed number of characters" | A piece over 1,500 characters is split: 33 of 188 Python definitions; 176 of the 658 chunks | `src/ingestion/chunker.py`; 10.5, 11.8 |
+| "Grounded or silent", as behaviour | The code checks the citations, not each statement; faithfulness 0.751 | `src/generation/verdict.py`; 21 |
+| The fingerprint: "the measured configuration cannot change unnoticed" | What it covers, and what it does not | `src/evaluation/generation.py`, `src/evaluation/key_test.py` |
+| Code mode: 1 of 9 "with the 7B model and with a 14B one" | The 14B was tried on the development questions only: 1 of 6, like the 7B | 19.4 |
+| "Nine phases, each closed before the next began" | Phase 4 was still open when Phase 5 began, and closed that same day | 16.15, 16.16 |
+| — | A link to the white paper; 24 numbered sections in this log | 23.2 |
+
+Not changed:
+- the diagram's "nothing leaves it at run time";
+- the UI drawn outside the internal network.
+
+`docs/images/architecture.png` is pinned to the Mermaid block's labels (22.7, DoD 2), so the diagram cannot change without the image being drawn again. The label holds for what was measured (22.6: zero external packets at run time). The text under the diagram says that the UI also joins the internal network, and the privacy section says that it keeps a route out.
+
+This log:
+
+| Where | Correction | Source |
+|---|---|---|
+| 0 | A note on how later sections use the tags | 23.3 |
+| 3.3 and the Appendix | The network log stops at Phase 7; Phase 8's downloads and outside contacts are in 22.1–22.3 | 22 |
+| 5 | The table is the Phase 0 plan; only its Evaluation row and the note after it were updated. ChromaDB stayed and Qdrant was not used; chunking uses an own segmenter on tree-sitter, not `CodeSplitter` (10.1); hybrid search and the reranker were built, measured and left off (16.15–16.16). The README's stack table lists what was built, with its versions | Code; README |
+| 6 (Code mode correctness) | The 14B was measured on the development questions only: code 1/6, like the 7B. The 1/9 is the 7B's, in the key test of golden v2 | 19.4 |
+| 12.5 (the verdict) | "Phase 7 measures that": only indirectly, through context precision and recall over the snippets retrieved for 18 questions, not chunk by chunk | 21 |
+| 16.15 ("What the vote fixed") | "All the reranker's regressions" are those of the two reranker modes without the vote; `hybrid_rerank_vote` has 2 of its own, on other queries (the table above it) | 16.15 |
+| 18 (introduction) | "Phase 5 stays open" was the status on 2026-12-02; Phase 5 closed on 2026-12-03 | 19.12 |
+| 20 | 20.11 comes before 20.10: the order of the entries only | — |
+| 22.8 | The test project's objects were deleted (23.1); with the paper's tests, `make check` has 3,127 tests (23.2) | 23 |
+
+Known, not changed: the docstring of the fingerprint in `src/evaluation/generation.py` ("Everything that decides an answer besides the question") claims more than the fingerprint covers. The README now states its scope.
 
 ## Appendix: Evidence and reproduction
 

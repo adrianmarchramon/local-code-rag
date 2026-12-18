@@ -19,9 +19,14 @@ it, and the evidence that it behaves as claimed.
 
 ![Demo](docs/demo.gif)
 
-**→ [Read the decision log](docs/decisions.md)**: 23 numbered sections, written as each decision
+**→ [Read the decision log](docs/decisions.md)**: 24 numbered sections, written as each decision
 was made, with the alternatives that lost, the measurements that settled them and the defects
 found along the way.
+
+**→ [Read the white paper](docs/white_paper.pdf)** (PDF, 27 pages): the design, the evaluation
+and the privacy evidence in one document. Each of its claims is listed with its source in
+[docs/white_paper_claims.json](docs/white_paper_claims.json), and `tests/test_white_paper.py`
+checks them.
 
 ---
 
@@ -102,8 +107,8 @@ The system has two moments, with different rules:
 - **Preparation, with network** (`make docker-prepare`, then `make docker-reindex` after
   changes). The images are built and the models downloaded through a network that exists only
   for that step and is removed afterwards. Then the repository is mounted read-only and indexed:
-  loaded with its `.gitignore` and the rules in `config/ingest.ignore`, split along syntax,
-  embedded with `nomic-embed-text`, and stored in a ChromaDB index on a Docker volume.
+  loaded with its `.gitignore` and the rules in `config/ingest.ignore`, split into chunks
+  (Python along its syntax), embedded with `nomic-embed-text`, and stored in a ChromaDB index on a Docker volume.
 - **Run time, without network for the model and the API** (`docker compose up`). A question
   goes from the UI to the API, which embeds it, takes the 5 most similar snippets (vector
   search), builds a prompt that only allows answers grounded in them, and streams the model's
@@ -224,14 +229,18 @@ lost and the measurements that settled it. A selection:
 
 **[A 7B model, not a 30B one](docs/decisions.md#2-model-choice-and-rationale).**
 `qwen2.5-coder:7b`, with a 16,384-token context set in `ollama/Modelfile` (the derived model
-`qwen2.5-coder-7b-rag`), runs on a laptop CPU. A larger model would answer better and would not
-run where this is meant to run.
+`qwen2.5-coder-7b-rag`), runs on a laptop CPU. The larger model the plan proposed needs 19 GB for
+its weights and does not fit in this laptop's 14.81 GiB of RAM. A 14B model ran, but filled the
+swap in a measurement on synthetic repositories, and on the development code questions it was
+correct as often as the 7B (1 of 6).
 
 **[Code-aware chunks](docs/decisions.md#10-phase-2--syntax-aware-chunking-steps-12).** Python is
 split along its syntax tree (functions, classes, methods), Markdown along its headings, and YAML,
 TOML, Dockerfiles and Makefiles along their top-level blocks; other languages fall back to
-blank-line blocks. Nothing is cut at a fixed number of characters, so a citation points to a
-whole function or class with its lines.
+blank-line blocks. A piece over 1,500 characters is split: a Python definition where a line
+starts a statement or clause, a Markdown section at blank lines first. On the evaluated corpus,
+33 of 188 Python definitions were over that cap, and 176 of the 658 chunks are pieces of a split.
+Otherwise a citation points to a whole function or class with its lines.
 
 **[Exact search, not approximate](docs/decisions.md#14-phase-3--steps-57-and-closure).** The
 index's HNSW search was approximate and ranked differently from one process to the next. Each
@@ -245,7 +254,9 @@ rule fixed before measuring discards any mode with a regression.
 
 **[Grounded or silent](docs/decisions.md#17-phase-5--grounded-local-generation-steps-15).** The
 prompt only allows statements the snippets support; the answer cites them, and when they do not
-hold the answer, it abstains.
+hold the answer, it abstains. The code checks the citations (each `[n]` must point to a snippet
+the model saw), not each statement: RAGAS judged about a quarter of what answers state as not
+supported by their snippets (faithfulness 0.751, see [Results](#results)).
 
 **[The rule comes before the numbers](docs/decisions.md#21-phase-7--ragas-evaluation).**
 Retrieval, generation and RAGAS were each measured against questions and references written by
@@ -255,7 +266,9 @@ first real run. That is why the other retrieval modes and the RAGAS variant are 
 **[A result counts only with its fingerprint](docs/decisions.md#18-phase-5--pipeline-cli-and-the-key-test-steps-68).**
 The evaluation freezes a fingerprint of the generation and retrieval code, their settings, the
 models' digests, the index and the questions. `make check-fingerprint` compares the current one
-with it, part by part: the measured configuration cannot change unnoticed.
+with it, part by part, so a change to any of those parts shows. The rest of the code is not part
+of it, such as the Ollama client and the embedding and index adapters under `src/indexing/`, and
+neither is Ollama's version.
 
 **[Isolation by network, not by promise](docs/decisions.md#22-phase-8--packaging-and-presentation).**
 The model and the API sit on a network with `internal: true`. The models arrive through a second
@@ -368,8 +381,8 @@ download, except that every Docker build also connects to the image registries a
 Each of these is recorded, with its evidence, in [docs/decisions.md](docs/decisions.md).
 
 - **Code mode is experimental.** In the key test of golden v2, 8 of 9 code answers parsed, but 1
-  of 9 was judged correct, with the 7B model and with a 14B one. A larger local model or other
-  hardware would be the lever.
+  of 9 was judged correct. A 14B model, tried on the development questions only, did no better
+  than the 7B there (1 of 6 each). A larger local model or other hardware would be the lever.
 - **The evaluation grades itself.** The RAGAS judge is the generating model, never calibrated
   against a human, and n is 18.
 - **The retrieval holdout was never spent.** Phase 4 closed by the owner's amendment, without
@@ -405,7 +418,9 @@ tcpdump, and positive controls.
 
 ## Phases
 
-Nine phases, each closed before the next began; the decision log has the dates and the evidence.
+Nine phases, each closed against its Definition of Done. Phase 4 was still open when Phase 5
+began; the owner's amendment of its key test closed it that same day. The decision log has the
+dates and the evidence.
 
 | Phase | What it built | Done |
 |---|---|---|
@@ -439,7 +454,7 @@ compose.yaml      # the stack: the internal network, the loopback-only UI
 tests/            # unit, integration and Docker tests, all under the network guard
 scripts/          # provisioning and network audits
 eval/             # the evaluation records and the RAGAS report
-docs/             # the decision log, the demo, the Phase 8 plan and guide, the drafts
+docs/             # the decision log, the white paper, the demo, the Phase 8 plan and guide, the drafts
 project_context/  # the phase briefs the project was built from (never indexed)
 ```
 
